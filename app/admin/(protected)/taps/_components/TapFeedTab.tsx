@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpRight, Clock, Store, X } from "lucide-react";
+import { ArrowUpRight, Clock, Star, Store, X } from "lucide-react";
+import { InstagramIcon } from "../../../components/BrandIcons";
 import {
   formatDateShortIndo,
   formatFullDateTime,
@@ -10,7 +11,7 @@ import {
 } from "../../../../../lib/format";
 import { getPublicGoogleReviewUrl, isInstagramUrl } from "../../../../../lib/redirect";
 import type { CardRecord, TapLogEntry } from "../../../../../lib/types";
-import type { CafeSummary } from "../_lib/analytics";
+import { matchesPlatformQuery, type CafeSummary } from "../_lib/analytics";
 
 interface TapFeedTabProps {
   dailyMode: "today" | "last7" | "last30" | "all" | "custom";
@@ -31,7 +32,6 @@ interface TapFeedTabProps {
   activeCardMap: Map<string, string>;
   cardUrlMap: Map<string, string>;
   cafeBreakdownList: CafeSummary[];
-  availableStoresCount: number;
   cards: CardRecord[];
   sleepingCardsCount: number;
 }
@@ -50,7 +50,6 @@ export default function TapFeedTab({
   activeCardMap,
   cardUrlMap,
   cafeBreakdownList,
-  availableStoresCount,
   cards,
   sleepingCardsCount,
 }: TapFeedTabProps) {
@@ -72,11 +71,13 @@ export default function TapFeedTab({
       ? `${String(peakHourIdx).padStart(2, "0")}.00 s/d ${String((peakHourIdx + 1) % 24).padStart(2, "0")}.00 WIB`
       : null;
 
+  const q = search.trim().toLowerCase();
   const targetStores = hasSearch
     ? cafeBreakdownList.filter(
         (c) =>
-          c.storeName.toLowerCase().includes(search.toLowerCase()) ||
-          c.code.toLowerCase().includes(search.toLowerCase())
+          c.storeName.toLowerCase().includes(q) ||
+          c.code.toLowerCase().includes(q) ||
+          matchesPlatformQuery(c.targetType, q)
       )
     : cafeBreakdownList.filter((c) => c.count > 0);
 
@@ -104,7 +105,7 @@ export default function TapFeedTab({
                 : "text-subtle hover:text-ink"
             }`}
           >
-            Ringkasan Outlet
+            Ringkasan Kartu
           </button>
         </div>
       )}
@@ -314,9 +315,9 @@ export default function TapFeedTab({
               <div className="mb-3 text-xs font-semibold text-ink">Status Operasional Kartu</div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-xl border border-hairline bg-canvas/50 p-3">
-                  <div className="text-[11px] text-muted">Toko Aktif</div>
+                  <div className="text-[11px] text-muted">Kartu Aktif</div>
                   <div className="mt-1 text-lg font-semibold tabular-nums text-ink">
-                    {availableStoresCount}
+                    {cards.length}
                   </div>
                 </div>
                 <div className="rounded-xl border border-hairline bg-canvas/50 p-3">
@@ -342,7 +343,7 @@ export default function TapFeedTab({
               <div className="flex items-center justify-between border-b border-hairline px-4 py-3.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
                   <Store className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Total Tap per Outlet</span>
+                  <span>Total Tap per Kartu</span>
                 </span>
                 <span className="text-[11px] font-semibold tabular-nums text-subtle">
                   {entries.length} tap
@@ -351,32 +352,49 @@ export default function TapFeedTab({
 
               {targetStores.length === 0 ? (
                 <div className="px-4 py-8 text-center text-xs text-muted">
-                  Belum ada outlet yang mendapat tap pada periode ini.
+                  Belum ada kartu yang mendapat tap pada periode ini.
                 </div>
               ) : (
                 <div className="divide-y divide-hairline">
-                  {visibleStores.map((c, idx) => (
-                    <div
-                      key={c.storeName}
-                      className="flex items-center justify-between gap-2 px-4 py-3 text-xs"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="w-5 shrink-0 font-mono text-[11px] font-semibold text-muted">
-                          #{idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-ink">{c.storeName}</div>
-                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted">
-                            <span className="font-mono text-indigo-300">{c.code}</span>
-                            <span className="tabular-nums">{c.pct}%</span>
+                  {visibleStores.map((c, idx) => {
+                    const isIg = c.targetType === "instagram";
+                    return (
+                      <div
+                        key={c.key}
+                        className="flex items-center justify-between gap-2 px-4 py-3 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="w-5 shrink-0 font-mono text-[11px] font-semibold text-muted">
+                            #{idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-ink">{c.storeName}</div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                              <span className="font-mono text-indigo-300">{c.code}</span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                                  isIg
+                                    ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                                    : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                                }`}
+                              >
+                                {isIg ? (
+                                  <InstagramIcon className="h-2.5 w-2.5" />
+                                ) : (
+                                  <Star className="h-2.5 w-2.5" />
+                                )}
+                                <span>{isIg ? "IG" : "Google"}</span>
+                              </span>
+                              <span className="tabular-nums">{c.pct}%</span>
+                            </div>
                           </div>
                         </div>
+                        <span className="shrink-0 font-semibold tabular-nums text-ink">
+                          {c.count} tap
+                        </span>
                       </div>
-                      <span className="shrink-0 font-semibold tabular-nums text-ink">
-                        {c.count} tap
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -389,7 +407,7 @@ export default function TapFeedTab({
                   >
                     {showAllStores
                       ? "Tampilkan Lebih Sedikit"
-                      : `Tampilkan Semua (${targetStores.length} Outlet)`}
+                      : `Tampilkan Semua (${targetStores.length} Kartu)`}
                   </button>
                 </div>
               )}

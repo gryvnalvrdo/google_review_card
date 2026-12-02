@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { formatDateIndo, formatDateShortIndo, toDateInputValue } from "../../../../lib/format";
-import { getPublicGoogleReviewUrl } from "../../../../lib/redirect";
+import { getPublicGoogleReviewUrl, getTargetType } from "../../../../lib/redirect";
 import type { CardRecord, TapLogEntry } from "../../../../lib/types";
 import IdleCardsTab from "./_components/IdleCardsTab";
 import LeaderboardTab from "./_components/LeaderboardTab";
@@ -24,6 +24,7 @@ import {
   formatMonthLabel,
   getMonthKey,
   matchesDate,
+  matchesPlatformQuery,
   MonthGroup,
 } from "./_lib/analytics";
 
@@ -131,6 +132,13 @@ export default function TapsPage() {
 
   const activeCardMap = useMemo(() => new Map(cards.map((c) => [c.code, c.storeName])), [cards]);
   const activeCodesSet = useMemo(() => new Set(cards.map((c) => c.code)), [cards]);
+  const cardTypeMap = useMemo(
+    () =>
+      new Map<string, "google" | "instagram">(
+        cards.map((c) => [c.code, getTargetType(c.googleReviewUrl)])
+      ),
+    [cards]
+  );
   const cardUrlMap = useMemo(
     () =>
       new Map(
@@ -155,24 +163,16 @@ export default function TapsPage() {
     );
   }, [logs, cards, activeCodesSet, activeCardMap]);
 
-  const availableStores = useMemo(() => {
-    const set = new Set<string>();
-    cards.forEach((c) => {
-      if (c.storeName) set.add(c.storeName);
-    });
-    validLogs.forEach((l) => {
-      if (l.storeName) set.add(l.storeName);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [cards, validLogs]);
-
   const storeFilteredLogs = useMemo(() => {
-    if (!search.trim()) return validLogs;
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
+    if (!q) return validLogs;
     return validLogs.filter(
-      (l) => l.storeName.toLowerCase().includes(q) || l.code.toLowerCase().includes(q)
+      (l) =>
+        l.storeName.toLowerCase().includes(q) ||
+        l.code.toLowerCase().includes(q) ||
+        matchesPlatformQuery(cardTypeMap.get(l.code) ?? "google", q)
     );
-  }, [validLogs, search]);
+  }, [validLogs, search, cardTypeMap]);
 
   const todayCount = useMemo(() => {
     const todayStr = new Date().toDateString();
@@ -264,10 +264,18 @@ export default function TapsPage() {
   }, [dailyMode, customDate, customDateEntries, hariianPeriods, storeFilteredLogs]);
 
   const cafeBreakdownList = useMemo((): CafeSummary[] => {
-    const countsMap = new Map<string, { count: number; code: string }>();
-    availableStores.forEach((s) => {
-      const card = cards.find((c) => c.storeName === s);
-      countsMap.set(s, { count: 0, code: card?.code || "" });
+    const countsMap = new Map<
+      string,
+      { storeName: string; code: string; targetType: "google" | "instagram"; count: number }
+    >();
+
+    cards.forEach((c) => {
+      countsMap.set(c.code, {
+        storeName: c.storeName || `Kartu ${c.code}`,
+        code: c.code,
+        targetType: cardTypeMap.get(c.code) ?? "google",
+        count: 0,
+      });
     });
 
     activePeriodInfo.entries.forEach((l) => {
@@ -275,20 +283,34 @@ export default function TapsPage() {
         (l.storeName && l.storeName.trim()) ||
         activeCardMap.get(l.code) ||
         (l.code ? `Kartu ${l.code}` : "Toko Tanpa Nama");
-      const cur = countsMap.get(resolved) || { count: 0, code: l.code };
-      countsMap.set(resolved, { count: cur.count + 1, code: l.code || cur.code });
+      const key = l.code || resolved;
+      const cur = countsMap.get(key) || {
+        storeName: resolved,
+        code: l.code,
+        targetType: cardTypeMap.get(l.code) ?? "google",
+        count: 0,
+      };
+      countsMap.set(key, {
+        ...cur,
+        count: cur.count + 1,
+      });
     });
 
     const total = activePeriodInfo.entries.length;
     return Array.from(countsMap.entries())
-      .map(([storeName, info]) => ({
-        storeName,
+      .map(([key, info]) => ({
+        key,
+        storeName: info.storeName,
         code: info.code,
+        targetType: info.targetType,
         count: info.count,
         pct: total > 0 ? Math.round((info.count / total) * 100) : 0,
       }))
-      .sort((a, b) => b.count - a.count || a.storeName.localeCompare(b.storeName));
-  }, [activePeriodInfo.entries, availableStores, cards, activeCardMap]);
+      .sort(
+        (a, b) =>
+          b.count - a.count || a.storeName.localeCompare(b.storeName) || a.code.localeCompare(b.code)
+      );
+  }, [activePeriodInfo.entries, cards, activeCardMap, cardTypeMap]);
 
   const thisMonthKey = getMonthKey(new Date().toISOString());
   const lastMonthKey = useMemo(() => {
@@ -298,26 +320,58 @@ export default function TapsPage() {
   }, []);
 
   const monthlyGroups = useMemo((): MonthGroup[] => {
-    const map = new Map<string, Map<string, { count: number; code: string }>>();
+    const map = new Map<
+      string,
+      Map<
+        string,
+        { storeName: string; code: string; targetType: "google" | "instagram"; count: number }
+      >
+    >();
     for (const entry of validLogs) {
       const mk = getMonthKey(entry.tappedAt);
       if (!map.has(mk)) map.set(mk, new Map());
       const sm = map.get(mk)!;
-      const cur = sm.get(entry.storeName) || { count: 0, code: entry.code };
-      sm.set(entry.storeName, { count: cur.count + 1, code: entry.code });
+      const cardKey = entry.code || entry.storeName;
+      const resolvedName =
+        (entry.code ? activeCardMap.get(entry.code) : undefined) ||
+        entry.storeName ||
+        (entry.code ? `Kartu ${entry.code}` : "Toko Tanpa Nama");
+      const cur = sm.get(cardKey) || {
+        storeName: resolvedName,
+        code: entry.code,
+        targetType: cardTypeMap.get(entry.code) ?? "google",
+        count: 0,
+      };
+      sm.set(cardKey, {
+        ...cur,
+        storeName: resolvedName,
+        count: cur.count + 1,
+      });
     }
-    const lastMap = map.get(lastMonthKey) ?? new Map<string, { count: number; code: string }>();
+    const lastMap =
+      map.get(lastMonthKey) ??
+      new Map<
+        string,
+        { storeName: string; code: string; targetType: "google" | "instagram"; count: number }
+      >();
     return Array.from(map.entries())
       .sort((a, b) => b[0].localeCompare(a[0]))
       .map(([monthKey, sm]) => {
         const byStore = Array.from(sm.entries())
-          .map(([storeName, info]) => ({
-            storeName,
+          .map(([key, info]) => ({
+            key,
+            storeName: info.storeName,
             code: info.code,
+            targetType: info.targetType,
             count: info.count,
-            lastMonthCount: monthKey === thisMonthKey ? (lastMap.get(storeName)?.count ?? 0) : 0,
+            lastMonthCount: monthKey === thisMonthKey ? (lastMap.get(key)?.count ?? 0) : 0,
           }))
-          .sort((a, b) => b.count - a.count);
+          .sort(
+            (a, b) =>
+              b.count - a.count ||
+              a.storeName.localeCompare(b.storeName) ||
+              a.code.localeCompare(b.code)
+          );
         return {
           monthKey,
           label: formatMonthLabel(monthKey),
@@ -325,17 +379,18 @@ export default function TapsPage() {
           byStore,
         };
       });
-  }, [validLogs, lastMonthKey, thisMonthKey]);
+  }, [validLogs, lastMonthKey, thisMonthKey, activeCardMap, cardTypeMap]);
 
   const tapsByStoreMonth = useMemo(() => {
     const map = new Map<string, TapLogEntry[]>();
     for (const entry of validLogs) {
       const mk = getMonthKey(entry.tappedAt);
-      const key = `${mk}::${entry.storeName}`;
+      const cardKey = entry.code || entry.storeName;
+      const key = `${mk}::${cardKey}`;
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(entry);
 
-      const allKey = `all::${entry.storeName}`;
+      const allKey = `all::${cardKey}`;
       if (!map.has(allKey)) map.set(allKey, []);
       map.get(allKey)!.push(entry);
     }
@@ -346,26 +401,48 @@ export default function TapsPage() {
   }, [validLogs]);
 
   const allTimeGroup = useMemo((): MonthGroup => {
-    const map = new Map<string, { count: number; code: string }>();
+    const map = new Map<
+      string,
+      { storeName: string; code: string; targetType: "google" | "instagram"; count: number }
+    >();
     for (const entry of validLogs) {
-      const cur = map.get(entry.storeName) || { count: 0, code: entry.code };
-      map.set(entry.storeName, { count: cur.count + 1, code: entry.code });
+      const cardKey = entry.code || entry.storeName;
+      const resolvedName =
+        (entry.code ? activeCardMap.get(entry.code) : undefined) ||
+        entry.storeName ||
+        (entry.code ? `Kartu ${entry.code}` : "Toko Tanpa Nama");
+      const cur = map.get(cardKey) || {
+        storeName: resolvedName,
+        code: entry.code,
+        targetType: cardTypeMap.get(entry.code) ?? "google",
+        count: 0,
+      };
+      map.set(cardKey, {
+        ...cur,
+        storeName: resolvedName,
+        count: cur.count + 1,
+      });
     }
     const byStore = Array.from(map.entries())
-      .map(([storeName, info]) => ({
-        storeName,
+      .map(([key, info]) => ({
+        key,
+        storeName: info.storeName,
         code: info.code,
+        targetType: info.targetType,
         count: info.count,
         lastMonthCount: 0,
       }))
-      .sort((a, b) => b.count - a.count);
+      .sort(
+        (a, b) =>
+          b.count - a.count || a.storeName.localeCompare(b.storeName) || a.code.localeCompare(b.code)
+      );
     return {
       monthKey: "all",
       label: "Sepanjang Masa",
       total: byStore.reduce((s, x) => s + x.count, 0),
       byStore,
     };
-  }, [validLogs]);
+  }, [validLogs, activeCardMap, cardTypeMap]);
 
   const monthsByYear = useMemo(() => {
     const yearMap = new Map<string, MonthGroup[]>();
@@ -394,10 +471,14 @@ export default function TapsPage() {
 
   const selectedMonthKey = selectedMonth || thisMonthKey;
   const selectedMonthGroup = useMemo(() => {
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     if (selectedMonthKey === "all") {
       const matching = allTimeGroup.byStore.filter(
-        (s) => s.storeName.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)
+        (s) =>
+          !q ||
+          s.storeName.toLowerCase().includes(q) ||
+          s.code.toLowerCase().includes(q) ||
+          matchesPlatformQuery(s.targetType, q)
       );
       return {
         ...allTimeGroup,
@@ -418,7 +499,11 @@ export default function TapsPage() {
       return null;
     }
     const matching = found.byStore.filter(
-      (s) => s.storeName.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)
+      (s) =>
+        !q ||
+        s.storeName.toLowerCase().includes(q) ||
+        s.code.toLowerCase().includes(q) ||
+        matchesPlatformQuery(s.targetType, q)
     );
     return {
       ...found,
@@ -454,7 +539,12 @@ export default function TapsPage() {
       : "today";
 
   const sleepingCards = useMemo(() => {
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
+    const matchesCardSearch = (c: CardRecord) =>
+      !q ||
+      c.storeName.toLowerCase().includes(q) ||
+      c.code.toLowerCase().includes(q) ||
+      matchesPlatformQuery(getTargetType(c.googleReviewUrl), q);
 
     if (sleepingPeriod === "all") {
       const everTapped = new Set(validLogs.map((l) => l.code));
@@ -463,7 +553,7 @@ export default function TapsPage() {
           (c) =>
             !everTapped.has(c.code) &&
             (c.tapCount ?? 0) === 0 &&
-            (c.storeName.toLowerCase().includes(q) || c.code.toLowerCase().includes(q))
+            matchesCardSearch(c)
         )
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
@@ -484,11 +574,7 @@ export default function TapsPage() {
     );
 
     return cards
-      .filter(
-        (c) =>
-          !activeInPeriod.has(c.code) &&
-          (c.storeName.toLowerCase().includes(q) || c.code.toLowerCase().includes(q))
-      )
+      .filter((c) => !activeInPeriod.has(c.code) && matchesCardSearch(c))
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [cards, validLogs, sleepingPeriod, search]);
 
@@ -680,6 +766,7 @@ export default function TapsPage() {
           <TrendsTab
             storeFilteredLogs={storeFilteredLogs}
             activeCardMap={activeCardMap}
+            cardTypeMap={cardTypeMap}
             earliestAssignedDate={earliestAssignedDate}
             monthsByYear={monthsByYear}
             thisMonthKey={thisMonthKey}
@@ -707,7 +794,6 @@ export default function TapsPage() {
           activeCardMap={activeCardMap}
           cardUrlMap={cardUrlMap}
           cafeBreakdownList={cafeBreakdownList}
-          availableStoresCount={availableStores.length}
           cards={cards}
           sleepingCardsCount={sleepingCards.length}
         />

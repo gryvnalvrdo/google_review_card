@@ -173,6 +173,11 @@ export default function DashboardClient() {
     [cardsWithCost]
   );
   const missingCostCount = cards.length - cardsWithCost.length;
+  const googleCount = useMemo(
+    () => cards.filter((c) => !isInstagramUrl(c.googleReviewUrl)).length,
+    [cards]
+  );
+  const instagramCount = cards.length - googleCount;
 
   function openNewAssign(code = "") {
     setEditingCard(null);
@@ -227,7 +232,11 @@ export default function DashboardClient() {
           <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-ink">
             {cards.length}
           </div>
-          <div className="mt-1 text-[11px] text-muted">Terhubung ke toko</div>
+          <div className="mt-1 truncate text-[11px] tabular-nums text-muted">
+            {instagramCount > 0
+              ? `${googleCount} Google, ${instagramCount} Instagram`
+              : "Terhubung ke toko"}
+          </div>
         </div>
 
         <div className="rounded-xl border border-hairline bg-surface p-4 md:order-3">

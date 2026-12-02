@@ -382,14 +382,17 @@ export async function GET(
   const skipTracking = isPreview || isLikelyPrefetchOrBot(req);
 
   if (!skipTracking) {
-    Promise.allSettled([
-      incrementTapCount(card.code || code),
-      addTapLog({
-        code: card.code || code,
-        storeName: card.storeName,
-        tappedAt: new Date().toISOString(),
-      }),
-    ]).catch(() => {});
+    await Promise.race([
+      Promise.allSettled([
+        incrementTapCount(card.code || code),
+        addTapLog({
+          code: card.code || code,
+          storeName: card.storeName,
+          tappedAt: new Date().toISOString(),
+        }),
+      ]),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
   }
 
   if (isInstagramUrl(targetUrl)) {

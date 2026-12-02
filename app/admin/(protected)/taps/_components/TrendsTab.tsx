@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Star } from "lucide-react";
+import { InstagramIcon } from "../../../components/BrandIcons";
 import { formatDateIndo, formatDateShortIndo, toDateInputValue } from "../../../../../lib/format";
 import type { TapLogEntry } from "../../../../../lib/types";
 import {
@@ -22,6 +23,7 @@ import BarChart from "./BarChart";
 interface TrendsTabProps {
   storeFilteredLogs: TapLogEntry[];
   activeCardMap: Map<string, string>;
+  cardTypeMap: Map<string, "google" | "instagram">;
   earliestAssignedDate: Date | null;
   monthsByYear: {
     year: string;
@@ -35,16 +37,21 @@ function StoreContributionList({
   subtitle,
   logs,
   activeCardMap,
+  cardTypeMap,
 }: {
   title: string;
   subtitle: string;
   logs: TapLogEntry[];
   activeCardMap: Map<string, string>;
+  cardTypeMap: Map<string, "google" | "instagram">;
 }) {
   const [showAll, setShowAll] = useState(false);
 
   const stores = useMemo(() => {
-    const map = new Map<string, { count: number; code: string; storeName: string }>();
+    const map = new Map<
+      string,
+      { count: number; code: string; storeName: string; targetType: "google" | "instagram" }
+    >();
     for (const log of logs) {
       const name =
         (log.storeName && log.storeName.trim()) ||
@@ -53,10 +60,17 @@ function StoreContributionList({
       const key = log.code || name;
       const existing = map.get(key);
       if (existing) existing.count += 1;
-      else map.set(key, { count: 1, code: log.code, storeName: name });
+      else {
+        map.set(key, {
+          count: 1,
+          code: log.code,
+          storeName: name,
+          targetType: cardTypeMap.get(log.code) ?? "google",
+        });
+      }
     }
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
-  }, [logs, activeCardMap]);
+  }, [logs, activeCardMap, cardTypeMap]);
 
   if (stores.length === 0) return null;
 
@@ -72,13 +86,14 @@ function StoreContributionList({
           <p className="text-[11px] text-subtle">{subtitle}</p>
         </div>
         <span className="rounded-full border border-hairline bg-elevated px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-subtle">
-          {stores.length} Toko, {total} Tap
+          {stores.length} Kartu, {total} Tap
         </span>
       </div>
 
       <div className="space-y-2.5">
         {visible.map((s, idx) => {
           const pct = Math.round((s.count / max) * 100);
+          const isIg = s.targetType === "instagram";
           return (
             <div key={s.code || s.storeName} className="space-y-1">
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -92,6 +107,20 @@ function StoreContributionList({
                       {s.code}
                     </span>
                   )}
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                      isIg
+                        ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                    }`}
+                  >
+                    {isIg ? (
+                      <InstagramIcon className="h-2.5 w-2.5" />
+                    ) : (
+                      <Star className="h-2.5 w-2.5" />
+                    )}
+                    <span>{isIg ? "IG" : "Google"}</span>
+                  </span>
                 </div>
                 <span className="shrink-0 font-semibold tabular-nums text-ink">
                   {s.count} tap
@@ -116,7 +145,7 @@ function StoreContributionList({
           onClick={() => setShowAll((v) => !v)}
           className="mt-3 w-full rounded-lg border border-hairline bg-elevated py-2 text-xs font-medium text-subtle hover:text-ink"
         >
-          {showAll ? "Tampilkan Lebih Sedikit" : `Tampilkan Semua (${stores.length} Toko)`}
+          {showAll ? "Tampilkan Lebih Sedikit" : `Tampilkan Semua (${stores.length} Kartu)`}
         </button>
       )}
     </div>
@@ -126,6 +155,7 @@ function StoreContributionList({
 export default function TrendsTab({
   storeFilteredLogs,
   activeCardMap,
+  cardTypeMap,
   earliestAssignedDate,
   monthsByYear,
   thisMonthKey,
@@ -449,6 +479,7 @@ export default function TrendsTab({
             subtitle="Kontribusi outlet pada tanggal terpilih."
             logs={drilldownLogs}
             activeCardMap={activeCardMap}
+            cardTypeMap={cardTypeMap}
           />
         </div>
       ) : (
@@ -601,6 +632,7 @@ export default function TrendsTab({
                     subtitle={`${selectedHourLogs.length} tap tercatat pada jam terpilih.`}
                     logs={selectedHourLogs}
                     activeCardMap={activeCardMap}
+                    cardTypeMap={cardTypeMap}
                   />
                 </div>
               )}
@@ -686,9 +718,10 @@ export default function TrendsTab({
 
                 <StoreContributionList
                   title="Peringkat Outlet pada Rentang Ini"
-                  subtitle="Akumulasi kontribusi tap per toko."
+                  subtitle="Akumulasi kontribusi tap per kartu."
                   logs={trendRangeLogs}
                   activeCardMap={activeCardMap}
+                  cardTypeMap={cardTypeMap}
                 />
               </div>
             );
@@ -726,6 +759,7 @@ export default function TrendsTab({
                     subtitle={selectedWeekObj.label}
                     logs={selectedWeekObj.logs}
                     activeCardMap={activeCardMap}
+                    cardTypeMap={cardTypeMap}
                   />
                 </div>
               ) : (

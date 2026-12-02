@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCircle2, Clock, Moon } from "lucide-react";
+import { CheckCircle2, Clock, Moon, Star } from "lucide-react";
+import { InstagramIcon } from "../../../components/BrandIcons";
 import { formatTapDateTime, timeAgo } from "../../../../../lib/format";
+import { isInstagramUrl } from "../../../../../lib/redirect";
 import type { CardRecord, TapLogEntry } from "../../../../../lib/types";
 
 interface IdleCardsTabProps {
@@ -40,6 +42,7 @@ export default function IdleCardsTab({
     <div className="space-y-2.5">
       {sleepingCards.map((card) => {
         const lastTapEntry = validLogs.find((l) => l.code === card.code);
+        const isIg = isInstagramUrl(card.googleReviewUrl);
         return (
           <div
             key={card.code}
@@ -55,6 +58,20 @@ export default function IdleCardsTab({
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-subtle">
                   <span className="rounded border border-hairline bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-indigo-300">
                     {card.code}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                      isIg
+                        ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                        : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                    }`}
+                  >
+                    {isIg ? (
+                      <InstagramIcon className="h-2.5 w-2.5" />
+                    ) : (
+                      <Star className="h-2.5 w-2.5" />
+                    )}
+                    <span>{isIg ? "Instagram" : "Google"}</span>
                   </span>
                   {card.createdAt && (
                     <span className="text-[11px] text-muted">

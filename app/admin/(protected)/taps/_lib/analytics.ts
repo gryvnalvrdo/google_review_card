@@ -28,19 +28,33 @@ export type MonthGroup = {
   label: string;
   total: number;
   byStore: {
+    key: string;
     storeName: string;
     code: string;
+    targetType: "google" | "instagram";
     count: number;
     lastMonthCount: number;
   }[];
 };
 
 export type CafeSummary = {
+  key: string;
   storeName: string;
   code: string;
+  targetType: "google" | "instagram";
   count: number;
   pct: number;
 };
+
+export function matchesPlatformQuery(
+  targetType: "google" | "instagram",
+  query: string
+): boolean {
+  if (!query) return true;
+  if (query === "instagram" || query === "ig") return targetType === "instagram";
+  if (query === "google") return targetType === "google";
+  return false;
+}
 
 export function getNiceYScale(maxVal: number): { niceMax: number; ticks: number[] } {
   if (maxVal <= 4) return { niceMax: 4, ticks: [0, 1, 2, 3, 4] };

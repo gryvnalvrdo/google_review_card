@@ -570,7 +570,7 @@ export default function CardsPage() {
                           <td className="px-4 py-3.5 text-right align-middle">
                             <div className="inline-flex items-center gap-1.5">
                               <Link
-                                href={`/admin/taps?search=${encodeURIComponent(card.storeName)}&period=all`}
+                                href={`/admin/taps?search=${encodeURIComponent(card.code)}&period=all`}
                                 className="inline-flex items-center gap-1 rounded-md border border-hairline bg-elevated px-2 py-1 font-semibold tabular-nums text-ink hover:border-white/20"
                               >
                                 <span>{card.tapCount ?? 0}</span>
@@ -920,7 +920,7 @@ export default function CardsPage() {
                         </a>
 
                         <Link
-                          href={`/admin/taps?search=${encodeURIComponent(card.storeName)}&period=all`}
+                          href={`/admin/taps?search=${encodeURIComponent(card.code)}&period=all`}
                           className="inline-flex items-center gap-1 font-medium text-subtle hover:text-ink"
                         >
                           <span>Riwayat Tap</span>

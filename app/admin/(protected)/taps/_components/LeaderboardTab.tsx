@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Trophy } from "lucide-react";
+import { ChevronDown, ChevronUp, Star, Trophy } from "lucide-react";
+import { InstagramIcon } from "../../../components/BrandIcons";
 import { formatFullDateTime, formatTapDateTime, timeAgo } from "../../../../../lib/format";
 import type { TapLogEntry } from "../../../../../lib/types";
 import type { MonthGroup } from "../_lib/analytics";
@@ -132,7 +133,7 @@ export default function LeaderboardTab({
             <div>
               <h3 className="text-sm font-semibold text-ink sm:text-base">Rekap {mg.label}</h3>
               <p className="mt-0.5 text-xs text-subtle tabular-nums">
-                {mg.byStore.filter((s) => s.count > 0).length} toko aktif, {mg.total} total tap
+                {mg.byStore.filter((s) => s.count > 0).length} kartu aktif, {mg.total} total tap
               </p>
             </div>
             <div className="text-right">
@@ -150,14 +151,15 @@ export default function LeaderboardTab({
               {mg.byStore
                 .filter((s) => s.count > 0)
                 .map((s, idx) => {
-                  const storeKey = `${mg.monthKey}::${s.storeName}`;
+                  const storeKey = `${mg.monthKey}::${s.key}`;
                   const isOpen = expandedStore === storeKey;
                   const storeTaps = tapsByStoreMonth.get(storeKey) ?? [];
                   const pct = Math.round((s.count / maxCount) * 100);
                   const delta = s.lastMonthCount > 0 ? s.count - s.lastMonthCount : null;
+                  const isIg = s.targetType === "instagram";
 
                   return (
-                    <div key={s.storeName} className="px-5 py-3.5">
+                    <div key={s.key} className="px-5 py-3.5">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <span
@@ -177,8 +179,22 @@ export default function LeaderboardTab({
                             <div className="truncate text-sm font-medium text-ink">
                               {s.storeName}
                             </div>
-                            <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted">
                               <span className="font-mono text-indigo-300">{s.code}</span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                                  isIg
+                                    ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                                    : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                                }`}
+                              >
+                                {isIg ? (
+                                  <InstagramIcon className="h-2.5 w-2.5" />
+                                ) : (
+                                  <Star className="h-2.5 w-2.5" />
+                                )}
+                                <span>{isIg ? "Instagram" : "Google"}</span>
+                              </span>
                               {delta !== null && (
                                 <span
                                   className={`tabular-nums ${
