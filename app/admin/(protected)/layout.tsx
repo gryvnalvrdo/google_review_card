@@ -15,7 +15,7 @@ export default async function ProtectedAdminLayout({
   return (
     <div className="min-h-screen bg-canvas text-ink">
       <AdminNav />
-      <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-6">
+      <main className="mx-auto max-w-7xl px-3.5 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-14 lg:pt-7">
         {children}
       </main>
     </div>

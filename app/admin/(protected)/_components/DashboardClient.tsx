@@ -206,9 +206,9 @@ export default function DashboardClient() {
       </div>
 
       {missingCostCount > 0 && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-surface px-4 py-3 text-xs">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-surface px-4 py-3 text-xs shadow-card">
           <div className="flex items-center gap-2.5 text-subtle">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
             <span>
               <strong className="tabular-nums text-ink">{missingCostCount} kartu</strong> belum diisi
               modal awal (HPP) sehingga belum masuk hitungan profit.
@@ -216,7 +216,7 @@ export default function DashboardClient() {
           </div>
           <Link
             href="/admin/cards?sort=missing_cost"
-            className="shrink-0 rounded-lg border border-hairline bg-elevated px-2.5 py-1.5 font-medium text-ink transition-colors hover:border-white/20"
+            className="shrink-0 rounded-xl border border-hairline bg-elevated px-3 py-1.5 font-medium text-ink transition-colors hover:border-strong"
           >
             Lengkapi
           </Link>
@@ -224,12 +224,14 @@ export default function DashboardClient() {
       )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:gap-4">
-        <div className="rounded-xl border border-hairline bg-surface p-4">
-          <div className="flex items-center justify-between text-xs text-subtle">
+        <div className="rounded-2xl border border-hairline bg-surface p-4 shadow-card">
+          <div className="flex items-center justify-between gap-2 text-xs text-subtle">
             <span>Kartu Aktif</span>
-            <CreditCard className="h-4 w-4 text-indigo-400" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-elevated">
+              <CreditCard className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+            </div>
           </div>
-          <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-ink">
+          <div className="mt-2.5 text-2xl font-semibold tracking-tight tabular-nums text-ink sm:text-[26px]">
             {cards.length}
           </div>
           <div className="mt-1 truncate text-[11px] tabular-nums text-muted">
@@ -239,33 +241,37 @@ export default function DashboardClient() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-hairline bg-surface p-4 md:order-3">
-          <div className="flex items-center justify-between text-xs text-subtle">
+        <div className="rounded-2xl border border-hairline bg-surface p-4 shadow-card md:order-3">
+          <div className="flex items-center justify-between gap-2 text-xs text-subtle">
             <span>Total Tap</span>
-            <MousePointerClick className="h-4 w-4 text-amber-400" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-elevated">
+              <MousePointerClick className="h-4 w-4 text-sky-400" aria-hidden="true" />
+            </div>
           </div>
-          <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-ink">
+          <div className="mt-2.5 text-2xl font-semibold tracking-tight tabular-nums text-ink sm:text-[26px]">
             {totalTaps.toLocaleString("id-ID")}
           </div>
           <div className="mt-1 text-[11px] text-muted">Tap NFC &amp; scan QR</div>
         </div>
 
-        <div className="col-span-2 rounded-xl border border-emerald-500/20 bg-surface p-4 md:order-2 md:col-span-1">
-          <div className="flex items-center justify-between text-xs text-emerald-300/90">
+        <div className="col-span-2 rounded-2xl border border-emerald-500/20 bg-surface p-4 shadow-card md:order-2 md:col-span-1">
+          <div className="flex items-center justify-between gap-2 text-xs text-emerald-300/90">
             <span>Keuntungan Bersih</span>
-            <TrendingUp className="h-4 w-4 text-emerald-400" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-500/25 bg-emerald-500/10">
+              <TrendingUp className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+            </div>
           </div>
-          <div className="mt-2 text-lg font-semibold tabular-nums tracking-tight text-emerald-300 sm:text-2xl">
+          <div className="mt-2.5 text-xl font-semibold tracking-tight tabular-nums text-emerald-300 sm:text-[26px]">
             {formatRupiah(totalProfit)}
           </div>
-          <div className="mt-1 truncate text-[11px] text-muted tabular-nums">
+          <div className="mt-1 truncate text-[11px] tabular-nums text-muted">
             Omzet {formatRupiah(totalRevenue)}, Modal {formatRupiah(totalCost)}
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <div className="hidden rounded-2xl border border-hairline bg-surface p-5 lg:sticky lg:top-20 lg:col-span-5 lg:block xl:col-span-4">
+        <div className="hidden rounded-2xl border border-hairline bg-surface p-5 shadow-card lg:sticky lg:top-20 lg:col-span-5 lg:block xl:col-span-4">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-ink">
               {editingCard ? "Edit Kartu Toko" : "Hubungkan Kartu ke Toko"}
@@ -293,13 +299,13 @@ export default function DashboardClient() {
         </div>
 
         <div className="space-y-5 lg:col-span-7 xl:col-span-8">
-          <div className="rounded-2xl border border-hairline bg-surface">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-4">
+          <div className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-elevated/35 px-4 py-4 sm:px-5">
               <div className="flex items-center gap-2.5">
                 <h2 className="text-sm font-semibold text-ink">Aktivitas Tap Terbaru</h2>
                 {unseenTapCount > 0 ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                     {unseenTapCount} Baru
                   </span>
                 ) : (
@@ -314,9 +320,9 @@ export default function DashboardClient() {
                   disabled={refreshing}
                   aria-label="Refresh"
                   title="Refresh"
-                  className="inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-elevated text-xs font-medium text-subtle transition-colors hover:text-ink disabled:opacity-50 sm:w-auto sm:px-3"
+                  className="inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated text-xs font-medium text-subtle transition-colors hover:border-strong hover:text-ink disabled:opacity-50 sm:w-auto sm:px-3"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
                   <span className="hidden sm:inline">Refresh</span>
                 </button>
                 <Link
@@ -328,10 +334,10 @@ export default function DashboardClient() {
                       localStorage.setItem(LS_KEY, now);
                     } catch {}
                   }}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-ink transition-colors hover:border-white/20"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink transition-colors hover:border-strong"
                 >
                   <span>Lihat Semua</span>
-                  <ArrowUpRight className="h-3.5 w-3.5 text-subtle" />
+                  <ArrowUpRight className="h-3.5 w-3.5 text-subtle" aria-hidden="true" />
                 </Link>
               </div>
             </div>
@@ -371,12 +377,18 @@ export default function DashboardClient() {
                   return (
                     <div
                       key={`${log.code}-${log.tappedAt}-${i}`}
-                      className={`flex flex-col gap-2.5 px-4 py-3.5 transition-colors hover:bg-white/[0.02] sm:flex-row sm:items-center sm:justify-between sm:px-5 ${
+                      className={`flex flex-col gap-2.5 px-4 py-3.5 transition-colors hover:bg-white/[0.025] sm:flex-row sm:items-center sm:justify-between sm:px-5 ${
                         isNew ? "bg-emerald-500/[0.04]" : ""
                       }`}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-elevated text-xs font-semibold text-subtle">
+                        <div
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-xs font-semibold ${
+                            isIg
+                              ? "border-rose-500/20 bg-rose-500/[0.08] text-rose-200"
+                              : "border-amber-500/20 bg-amber-500/[0.08] text-amber-200"
+                          }`}
+                        >
                           {getStoreInitials(resolvedStoreName)}
                         </div>
                         <div className="min-w-0 flex-1">
@@ -408,7 +420,7 @@ export default function DashboardClient() {
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pl-12 sm:shrink-0 sm:justify-end sm:pl-0">
-                        <span className="whitespace-nowrap rounded-full border border-hairline bg-elevated px-2.5 py-1 text-[11px] font-medium tabular-nums text-emerald-300">
+                        <span className="whitespace-nowrap rounded-full border border-emerald-500/20 bg-emerald-500/[0.08] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-emerald-300">
                           {timeAgo(log.tappedAt)}
                         </span>
                         {reviewUrl && (
@@ -416,14 +428,14 @@ export default function DashboardClient() {
                             href={reviewUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
+                            className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 text-[11px] font-medium transition-colors ${
                               isIg
-                                ? "border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
-                                : "border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+                                ? "border-rose-500/25 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                                : "border-amber-500/25 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
                             }`}
                           >
                             <span>{isIg ? "IG" : "Ulasan"}</span>
-                            <ArrowUpRight className="h-3 w-3" />
+                            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                           </a>
                         )}
                       </div>
@@ -442,9 +454,9 @@ export default function DashboardClient() {
           onClick={() => openNewAssign("")}
           aria-label="Tambah kartu baru"
           title="Tambah kartu baru"
-          className="fixed bottom-24 right-4 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-indigo-600 text-white shadow-xl ring-1 ring-white/15 transition-transform hover:bg-indigo-500 active:scale-95 md:bottom-6 lg:hidden"
+          className="fixed bottom-24 right-4 z-40 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-popover ring-1 ring-indigo-400/30 transition-transform hover:bg-indigo-500 active:scale-95 md:bottom-6 lg:hidden"
         >
-          <Plus className="h-6 w-6" strokeWidth={2.25} />
+          <Plus className="h-6 w-6" strokeWidth={2.25} aria-hidden="true" />
         </button>
       )}
 
@@ -454,7 +466,7 @@ export default function DashboardClient() {
           onClick={() => setShowMobileSheet(false)}
         >
           <div
-            className="max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl border-t border-hairline bg-surface px-4 pb-8 pt-3"
+            className="max-h-[90dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border-t border-strong bg-surface px-4 pb-8 pt-3 shadow-popover animate-sheet-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/15" />
@@ -465,10 +477,10 @@ export default function DashboardClient() {
               <button
                 type="button"
                 onClick={() => setShowMobileSheet(false)}
-                className="rounded-lg border border-hairline bg-elevated p-2 text-subtle hover:text-ink"
+                className="rounded-xl border border-hairline bg-elevated p-2 text-subtle hover:text-ink"
                 aria-label="Tutup form"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
             <CardForm

@@ -137,7 +137,7 @@ export default function CardPreviewGrid({
 
   if (codes.length === 0) {
     return (
-      <div className="rounded-2xl border border-hairline bg-surface px-6 py-14 text-center">
+      <div className="rounded-2xl border border-hairline bg-surface px-6 py-14 text-center shadow-card">
         <p className="text-sm font-semibold text-ink">Belum ada kartu di-generate</p>
         <p className="mx-auto mt-1 max-w-md text-xs text-subtle">
           Atur jumlah kartu lalu klik Generate Kartu. Kode yang diunduh tersedia di pemilih Kode Cetak
@@ -149,7 +149,7 @@ export default function CardPreviewGrid({
 
   return (
     <div id="cards-grid-section" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3.5 shadow-card">
         <div>
           <div className="text-sm font-semibold text-ink tabular-nums">
             Hasil Cetak: {codes.length} Kartu
@@ -207,7 +207,7 @@ export default function CardPreviewGrid({
             type="button"
             onClick={onSmartDownload}
             disabled={isZipping || isSaving}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:opacity-40"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white shadow-card transition-colors hover:bg-indigo-500 disabled:opacity-40"
           >
             {codes.length >= 10 ? (
               <>
@@ -238,7 +238,7 @@ export default function CardPreviewGrid({
         {codes.map((code) => (
           <div
             key={code}
-            className="group relative flex flex-col items-center gap-2.5 rounded-xl border border-hairline bg-surface p-3 transition-colors hover:border-white/20"
+            className="group relative flex flex-col items-center gap-2.5 rounded-xl border border-hairline bg-surface p-3 shadow-card transition-[border-color,transform] hover:-translate-y-0.5 hover:border-strong"
           >
             <button
               type="button"
@@ -290,7 +290,7 @@ export default function CardPreviewGrid({
           onClick={onClosePreview}
         >
           <div
-            className={`flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-2xl ${
+            className={`flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-strong bg-surface shadow-popover animate-modal-in ${
               zoomed ? "max-w-[95vw]" : "max-w-2xl"
             }`}
             onClick={(e) => e.stopPropagation()}
@@ -342,7 +342,7 @@ export default function CardPreviewGrid({
               <button
                 type="button"
                 onClick={() => onDownloadSingle(previewCode)}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-500"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-card transition-colors hover:bg-indigo-500"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Download PNG</span>

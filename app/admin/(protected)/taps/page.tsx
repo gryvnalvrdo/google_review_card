@@ -580,7 +580,7 @@ export default function TapsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-hairline bg-surface p-4 sm:p-5">
+      <div className="rounded-2xl border border-hairline bg-surface p-4 shadow-card sm:p-5">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h1 className="truncate text-lg font-semibold tracking-tight text-ink sm:text-xl">
             Riwayat &amp; Analitik Tap
@@ -591,9 +591,9 @@ export default function TapsPage() {
             disabled={isUpdating}
             aria-label="Sinkronkan"
             title="Sinkronkan"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-elevated text-xs font-medium text-ink transition-colors hover:border-white/20 disabled:opacity-50 sm:h-9 sm:w-auto sm:px-3"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated text-xs font-medium text-ink shadow-card transition-colors hover:border-strong disabled:opacity-50 sm:w-auto sm:px-3.5"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isUpdating ? "animate-spin" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${isUpdating ? "animate-spin" : ""}`} aria-hidden="true" />
             <span className="hidden sm:inline">Sinkronkan</span>
           </button>
         </div>
@@ -602,8 +602,8 @@ export default function TapsPage() {
           {(
             [
               { id: "today", label: "Hari Ini", val: todayCount, accent: "text-emerald-300" },
-              { id: "last7", label: "7 Hari", val: thisWeekCount, accent: "text-indigo-300" },
-              { id: "last30", label: "30 Hari", val: thisMonthCount, accent: "text-amber-300" },
+              { id: "last7", label: "7 Hari", val: thisWeekCount, accent: "text-sky-300" },
+              { id: "last30", label: "30 Hari", val: thisMonthCount, accent: "text-indigo-300" },
               { id: "all", label: "Semua Tap", val: storeFilteredLogs.length, accent: "text-ink" },
             ] as const
           ).map((chip) => {
@@ -621,16 +621,16 @@ export default function TapsPage() {
                   setTapDisplayLimit(10);
                   if (activeTab !== "tidur") setActiveTab("harian");
                 }}
-                className={`rounded-xl border p-3 text-left transition-colors ${
+                className={`rounded-xl border p-3.5 text-left transition-colors ${
                   isActive
-                    ? "border-indigo-500/60 bg-indigo-500/15"
-                    : "border-hairline bg-canvas/50 hover:border-white/15"
+                    ? "border-indigo-500/50 bg-indigo-500/[0.11] ring-1 ring-indigo-500/20"
+                    : "border-hairline bg-canvas/55 hover:border-strong"
                 }`}
               >
                 <div className="text-[11px] font-medium uppercase tracking-wider text-subtle">
                   {chip.label}
                 </div>
-                <div className={`mt-1 text-xl font-semibold tabular-nums ${chip.accent}`}>
+                <div className={`mt-1.5 text-xl font-semibold tabular-nums sm:text-2xl ${chip.accent}`}>
                   {chip.val.toLocaleString("id-ID")}
                 </div>
               </button>
@@ -639,7 +639,7 @@ export default function TapsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-hairline bg-surface p-1 md:grid-cols-4">
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-hairline bg-surface p-1.5 shadow-card md:grid-cols-4">
         {(
           [
             { id: "tren", label: "Tren & Jam", mobileLabel: "Tren & Jam", Icon: BarChart3, desktopOnly: true },
@@ -657,19 +657,28 @@ export default function TapsPage() {
               onClick={() => setActiveTab(tab.id)}
               className={`${
                 tab.desktopOnly ? "hidden md:inline-flex" : "inline-flex"
-              } min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors sm:px-3 ${
+              } min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-colors sm:px-3 ${
                 isActive
                   ? tab.id === "tidur"
-                    ? "bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/40"
-                    : "bg-indigo-600 text-white"
+                    ? "bg-rose-500/15 text-rose-200 shadow-card ring-1 ring-rose-500/35"
+                    : "bg-elevated text-ink shadow-card ring-1 ring-white/10"
                   : "text-subtle hover:text-ink"
               }`}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <Icon
+                aria-hidden="true"
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  isActive
+                    ? tab.id === "tidur"
+                      ? "text-rose-300"
+                      : "text-indigo-400"
+                    : "text-muted"
+                }`}
+              />
               <span className="truncate sm:hidden">{tab.mobileLabel}</span>
               <span className="hidden truncate sm:inline">{tab.label}</span>
               {"count" in tab && tab.count > 0 && (
-                <span className="rounded-full bg-rose-500/25 px-1.5 py-0.5 text-[10px] tabular-nums text-rose-200">
+                <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] tabular-nums text-rose-200">
                   {tab.count}
                 </span>
               )}
@@ -680,21 +689,22 @@ export default function TapsPage() {
 
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari toko atau kode..."
-            className="w-full rounded-xl border border-hairline bg-surface py-2.5 pl-9 pr-8 text-sm text-ink outline-none placeholder:text-muted focus:border-indigo-500/70"
+            className="h-[42px] w-full rounded-xl border border-hairline bg-surface pl-9 pr-8 text-sm text-ink shadow-card outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70"
           />
           {search && (
             <button
               type="button"
+              aria-label="Hapus pencarian"
               onClick={() => setSearch("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-muted hover:text-ink"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -707,13 +717,13 @@ export default function TapsPage() {
                 if (datePickerRef.current?.showPicker) datePickerRef.current.showPicker();
                 else datePickerRef.current?.focus();
               }}
-              className={`inline-flex h-[42px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+              className={`inline-flex h-[42px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold shadow-card transition-colors ${
                 customDate
-                  ? "border-indigo-500 bg-indigo-600 text-white"
-                  : "border-hairline bg-surface text-ink hover:border-white/20"
+                  ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
+                  : "border-hairline bg-surface text-ink hover:border-strong"
               }`}
             >
-              <Calendar className="h-3.5 w-3.5 shrink-0" />
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-indigo-400" aria-hidden="true" />
               {customDate ? (
                 <span>{formatDateShortIndo(customDate)}</span>
               ) : (
@@ -726,6 +736,7 @@ export default function TapsPage() {
             <input
               ref={datePickerRef}
               type="date"
+              aria-label="Pilih tanggal riwayat tap"
               value={customDate}
               min={earliestAssignedDate ? toDateInputValue(earliestAssignedDate) : undefined}
               max={toDateInputValue(new Date())}
@@ -741,14 +752,15 @@ export default function TapsPage() {
             {customDate && (
               <button
                 type="button"
+                aria-label="Hapus filter tanggal"
                 onClick={() => {
                   setCustomDate("");
                   setDailyMode("today");
                 }}
-                className="ml-1.5 rounded-lg border border-hairline bg-surface p-2.5 text-subtle hover:text-ink"
+                className="ml-1.5 inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl border border-hairline bg-surface text-subtle shadow-card transition-colors hover:border-strong hover:text-ink"
                 title="Hapus filter tanggal"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>

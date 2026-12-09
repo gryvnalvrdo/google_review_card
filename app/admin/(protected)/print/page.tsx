@@ -591,7 +591,7 @@ export default function PrintQRCodesPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface p-4 shadow-card">
         <div className="flex flex-wrap items-center gap-2">
           <span className="mr-1 text-xs font-medium text-subtle">Template:</span>
           <button
@@ -651,7 +651,7 @@ export default function PrintQRCodesPage() {
       </div>
 
       {showStudio && (
-        <div className="rounded-2xl border border-hairline bg-surface p-4 sm:p-5">
+        <div className="rounded-2xl border border-hairline bg-surface p-4 shadow-card sm:p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
             <div className="text-sm font-semibold text-ink">
               Studio Desain &amp; Penempatan QR
@@ -842,7 +842,7 @@ export default function PrintQRCodesPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface p-4 shadow-card">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-xs font-medium text-subtle">Jumlah Kartu:</span>
           <div className="inline-flex items-center overflow-hidden rounded-lg border border-hairline bg-elevated">

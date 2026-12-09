@@ -90,7 +90,7 @@ export function PriceStepperInput({
 
   return (
     <div
-      className={`flex w-full min-w-0 items-stretch overflow-hidden rounded-lg border transition-colors ${
+      className={`flex w-full min-w-0 items-stretch overflow-hidden rounded-xl border transition-colors ${
         isFocused
           ? "border-indigo-500/70 bg-elevated ring-2 ring-indigo-500/20"
           : "border-hairline bg-elevated/70"

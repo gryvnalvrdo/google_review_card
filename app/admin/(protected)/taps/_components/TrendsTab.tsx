@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Star } from "lucide-react";
+import { ArrowLeft, Calendar, ChevronLeft, ChevronRight, Clock, Star } from "lucide-react";
 import { InstagramIcon } from "../../../components/BrandIcons";
+import CustomSelect from "../../../components/CustomSelect";
 import { formatDateIndo, formatDateShortIndo, toDateInputValue } from "../../../../../lib/format";
 import type { TapLogEntry } from "../../../../../lib/types";
 import {
@@ -260,6 +261,20 @@ export default function TrendsTab({
 
   const allFlatMonths = useMemo(() => monthsByYear.flatMap((y) => y.months), [monthsByYear]);
 
+  const monthSelectGroups = useMemo(
+    () =>
+      monthsByYear.map(({ year, months }) => ({
+        label: `Arsip ${year}`,
+        options: months.map((m) => ({
+          value: m.monthKey,
+          label: m.label,
+          tag: m.monthKey === thisMonthKey ? "Aktif" : undefined,
+          meta: `${m.total.toLocaleString("id-ID")} tap`,
+        })),
+      })),
+    [monthsByYear, thisMonthKey]
+  );
+
   const weeklyTrendData = useMemo((): WeekBucket[] => {
     const weeks: WeekBucket[] = [];
     const now = new Date();
@@ -436,7 +451,7 @@ export default function TrendsTab({
   }
 
   return (
-    <div className="rounded-2xl border border-hairline bg-surface p-4 sm:p-6">
+    <div className="rounded-2xl border border-hairline bg-surface p-4 shadow-card sm:p-6">
       {selectedDrilldownDate ? (
         <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
@@ -506,7 +521,7 @@ export default function TrendsTab({
               </p>
             </div>
 
-            <div className="inline-flex rounded-xl border border-hairline bg-canvas p-1">
+            <div className="inline-flex rounded-xl border border-hairline bg-canvas/80 p-1">
               {(
                 [
                   { id: "jam", label: "Jam Sibuk" },
@@ -524,7 +539,7 @@ export default function TrendsTab({
                   }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     trenView === tab.id
-                      ? "bg-indigo-600 text-white"
+                      ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
                       : "text-subtle hover:text-ink"
                   }`}
                 >
@@ -613,18 +628,20 @@ export default function TrendsTab({
                         {String((activeHour + 1) % 24).padStart(2, "0")}.00
                       </span>
                     </div>
-                    <select
-                      value={activeHour}
-                      onChange={(e) => setSelectedHour(Number(e.target.value))}
-                      className="rounded-lg border border-hairline bg-elevated px-2.5 py-1.5 text-xs text-ink outline-none"
-                    >
-                      {activeHours.map((h) => (
-                        <option key={h} value={h}>
-                          {String(h).padStart(2, "0")}.00 s/d {String((h + 1) % 24).padStart(2, "0")}.00 (
-                          {allHourCounts[h]} tap)
-                        </option>
-                      ))}
-                    </select>
+                    <CustomSelect
+                      value={String(activeHour)}
+                      onChange={(val) => setSelectedHour(Number(val))}
+                      options={activeHours.map((h) => ({
+                        value: String(h),
+                        label: `${String(h).padStart(2, "0")}.00 s/d ${String((h + 1) % 24).padStart(2, "0")}.00`,
+                        meta: `${allHourCounts[h]} tap`,
+                      }))}
+                      ariaLabel="Pilih jam aktif"
+                      icon={<Clock className="h-3.5 w-3.5 text-indigo-400" />}
+                      align="right"
+                      size="sm"
+                      className="w-56"
+                    />
                   </div>
 
                   <StoreContributionList
@@ -792,23 +809,21 @@ export default function TrendsTab({
                       ))}
 
                       {allFlatMonths.length > 0 && (
-                        <select
+                        <CustomSelect
                           value={weeklyPeriodType === "month" ? selectedWeeklyMonth || thisMonthKey : ""}
-                          onChange={(e) => {
-                            if (!e.target.value) return;
+                          onChange={(val) => {
                             setWeeklyPeriodType("month");
-                            setSelectedWeeklyMonth(e.target.value);
+                            setSelectedWeeklyMonth(val);
                             setWeekPageOffset(0);
                           }}
-                          className="rounded-lg border border-hairline bg-elevated px-2.5 py-1.5 text-xs text-ink outline-none"
-                        >
-                          <option value="">Arsip Bulan...</option>
-                          {allFlatMonths.map((m) => (
-                            <option key={m.monthKey} value={m.monthKey}>
-                              {formatMonthLabel(m.monthKey)} ({m.total} tap)
-                            </option>
-                          ))}
-                        </select>
+                          groups={monthSelectGroups}
+                          placeholder="Arsip Bulan"
+                          ariaLabel="Pilih arsip bulan tren mingguan"
+                          icon={<Calendar className="h-3.5 w-3.5 text-indigo-400" />}
+                          size="sm"
+                          className="w-52"
+                          menuClassName="w-64"
+                        />
                       )}
                     </div>
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import {
   AlertTriangle,
+  ArrowUpDown,
   ArrowUpRight,
   BarChart3,
   Check,
@@ -22,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { InstagramIcon } from "../../components/BrandIcons";
+import CustomSelect from "../../components/CustomSelect";
 import type { CardRecord } from "../../../../lib/types";
 import { formatDateShortIndo, formatRupiah } from "../../../../lib/format";
 import { getPublicGoogleReviewUrl, isInstagramUrl } from "../../../../lib/redirect";
@@ -332,40 +334,44 @@ export default function CardsPage() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-xl border border-hairline bg-surface p-3.5">
-          <div className="flex items-center justify-between text-[11px] text-subtle">
+        <div className="rounded-2xl border border-hairline bg-surface p-3.5 shadow-card sm:p-4">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-subtle">
             <span>Kartu Aktif</span>
-            <CreditCard className="h-3.5 w-3.5 text-indigo-400" />
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-hairline bg-elevated">
+              <CreditCard className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
+            </div>
           </div>
-          <div className="mt-1.5 text-xl font-semibold tabular-nums text-ink">{cards.length}</div>
+          <div className="mt-2 text-xl font-semibold tabular-nums text-ink sm:text-2xl">{cards.length}</div>
         </div>
-        <div className="rounded-xl border border-emerald-500/20 bg-surface p-3.5">
-          <div className="flex items-center justify-between text-[11px] text-emerald-300/90">
+        <div className="rounded-2xl border border-emerald-500/20 bg-surface p-3.5 shadow-card sm:p-4">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-emerald-300/90">
             <span>Keuntungan Bersih</span>
-            <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-500/25 bg-emerald-500/10">
+              <TrendingUp className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            </div>
           </div>
-          <div className="mt-1.5 text-lg font-semibold tabular-nums text-emerald-300 sm:text-xl">
+          <div className="mt-2 text-lg font-semibold tabular-nums text-emerald-300 sm:text-2xl">
             {formatRupiah(totalProfit)}
           </div>
         </div>
-        <div className="rounded-xl border border-hairline bg-surface p-3.5">
-          <div className="text-[11px] text-subtle">Total Omzet</div>
-          <div className="mt-1.5 text-lg font-semibold tabular-nums text-ink sm:text-xl">
+        <div className="rounded-2xl border border-hairline bg-surface p-3.5 shadow-card sm:p-4">
+          <div className="text-[11px] font-medium text-subtle">Total Omzet</div>
+          <div className="mt-2 text-lg font-semibold tabular-nums text-ink sm:text-2xl">
             {formatRupiah(totalRevenue)}
           </div>
         </div>
-        <div className="rounded-xl border border-hairline bg-surface p-3.5">
-          <div className="text-[11px] text-subtle">Total Modal (HPP)</div>
-          <div className="mt-1.5 text-lg font-semibold tabular-nums text-ink sm:text-xl">
+        <div className="rounded-2xl border border-hairline bg-surface p-3.5 shadow-card sm:p-4">
+          <div className="text-[11px] font-medium text-subtle">Total Modal (HPP)</div>
+          <div className="mt-2 text-lg font-semibold tabular-nums text-ink sm:text-2xl">
             {formatRupiah(totalCost)}
           </div>
         </div>
       </div>
 
       {missingCostCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-xs">
-          <div className="flex items-center gap-2 text-amber-200">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-surface px-4 py-3 text-xs shadow-card">
+          <div className="flex items-center gap-2 text-subtle">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
             <span>
               <strong className="tabular-nums text-amber-300">{missingCostCount} kartu</strong> belum
               memiliki modal awal (HPP) sehingga belum masuk kalkulasi keuntungan.
@@ -374,10 +380,10 @@ export default function CardsPage() {
           <button
             type="button"
             onClick={() => setSortBy((p) => (p === "missing_cost" ? "date" : "missing_cost"))}
-            className={`rounded-lg border px-3 py-1.5 font-semibold transition-colors ${
+            className={`rounded-xl border px-3 py-1.5 font-semibold transition-colors ${
               sortBy === "missing_cost"
-                ? "border-amber-400 bg-amber-500/25 text-amber-100"
-                : "border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                : "border-hairline bg-elevated text-ink hover:border-strong"
             }`}
           >
             {sortBy === "missing_cost" ? "Tampilkan Terbaru" : "Urutkan Belum Ada Modal"}
@@ -388,39 +394,52 @@ export default function CardsPage() {
       <div className="space-y-2.5">
         <div className="flex items-center gap-2.5">
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cari toko atau kode..."
-              className="h-[42px] w-full rounded-xl border border-hairline bg-surface pl-9 pr-8 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70"
+              className="h-[42px] w-full rounded-xl border border-hairline bg-surface pl-9 pr-8 text-sm text-ink shadow-card outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70"
             />
             {searchTerm && (
               <button
                 type="button"
+                aria-label="Hapus pencarian"
                 onClick={() => setSearchTerm("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-muted hover:text-ink"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
           </div>
 
-          <select
+          <CustomSelect
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortOption)}
-            className="h-[42px] w-[140px] shrink-0 rounded-xl border border-hairline bg-surface px-3 text-xs font-medium text-ink outline-none focus:border-indigo-500/70 sm:w-[190px]"
-          >
-            <option value="date">Terbaru</option>
-            {missingCostCount > 0 && (
-              <option value="missing_cost">Belum Modal ({missingCostCount})</option>
-            )}
-            <option value="profit">Profit Tertinggi</option>
-            <option value="price">Harga Tertinggi</option>
-            <option value="tap">Tap Terbanyak</option>
-            <option value="name">Abjad A s/d Z</option>
-          </select>
+            onChange={(val) => setSortBy(val as SortOption)}
+            options={[
+              { value: "date", label: "Terbaru" },
+              ...(missingCostCount > 0
+                ? [
+                    {
+                      value: "missing_cost",
+                      label: "Belum Modal",
+                      meta: `${missingCostCount} kartu`,
+                    },
+                  ]
+                : []),
+              { value: "profit", label: "Profit Tertinggi" },
+              { value: "price", label: "Harga Tertinggi" },
+              { value: "tap", label: "Tap Terbanyak" },
+              { value: "name", label: "Abjad A s/d Z" },
+            ]}
+            ariaLabel="Urutkan daftar kartu"
+            icon={<ArrowUpDown className="h-3.5 w-3.5 text-indigo-400" />}
+            align="right"
+            size="md"
+            className="w-[148px] shrink-0 sm:w-[205px]"
+            menuClassName="w-56"
+          />
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -442,11 +461,11 @@ export default function CardsPage() {
                 onClick={() => setPlatformFilter(chip.id)}
                 className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
                   active
-                    ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
-                    : "border-hairline bg-surface text-subtle hover:border-white/20 hover:text-ink"
+                    ? "border-indigo-500/50 bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                    : "border-hairline bg-surface text-subtle hover:border-strong hover:text-ink"
                 }`}
               >
-                {chip.id === "google" && <Star className="h-3 w-3 text-amber-400" />}
+                {chip.id === "google" && <Star className="h-3 w-3 text-amber-400" aria-hidden="true" />}
                 {chip.id === "instagram" && <InstagramIcon className="h-3 w-3 text-rose-400" />}
                 <span>{chip.label}</span>
                 <span className="tabular-nums opacity-75">{chip.count}</span>
@@ -459,12 +478,12 @@ export default function CardsPage() {
       {loading ? (
         <div className="space-y-3">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-24 animate-pulse rounded-xl border border-hairline bg-surface" />
+            <div key={i} className="h-24 animate-pulse rounded-2xl border border-hairline bg-surface" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-hairline bg-surface px-6 py-12 text-center">
-          <CreditCard className="mx-auto mb-3 h-8 w-8 text-muted" />
+        <div className="rounded-2xl border border-hairline bg-surface px-6 py-12 text-center shadow-card">
+          <CreditCard className="mx-auto mb-3 h-8 w-8 text-muted" aria-hidden="true" />
           <h3 className="text-sm font-semibold text-ink">Tidak Ada Kartu</h3>
           <p className="mt-1 text-xs text-subtle">
             {searchTerm
@@ -474,16 +493,16 @@ export default function CardsPage() {
         </div>
       ) : (
         <>
-          <div className="hidden overflow-hidden rounded-2xl border border-hairline bg-surface lg:block">
+          <div className="hidden overflow-hidden rounded-2xl border border-hairline bg-surface shadow-card lg:block">
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-hairline bg-canvas/50 text-[11px] font-semibold uppercase tracking-wider text-subtle">
-                      <th className="px-4 py-3">Toko &amp; Kode</th>
-                      <th className="px-4 py-3">Tujuan</th>
-                      <th className="px-4 py-3 text-right">Tap</th>
-                      <th className="px-4 py-3 text-right">Harga / HPP / Profit</th>
-                      <th className="px-4 py-3 text-right">Aksi</th>
+                    <tr className="border-b border-hairline bg-elevated/45 text-[11px] font-semibold uppercase tracking-wider text-subtle">
+                      <th className="px-5 py-3.5">Toko &amp; Kode</th>
+                      <th className="px-5 py-3.5">Tujuan</th>
+                      <th className="px-5 py-3.5 text-right">Tap</th>
+                      <th className="px-5 py-3.5 text-right">Harga / HPP / Profit</th>
+                      <th className="px-5 py-3.5 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline">
@@ -502,11 +521,11 @@ export default function CardsPage() {
                       return (
                         <tr
                           key={card.code}
-                          className={`transition-colors hover:bg-white/[0.02] ${
-                            !hasCost ? "bg-amber-500/[0.03]" : ""
+                          className={`transition-colors hover:bg-white/[0.025] ${
+                            !hasCost ? "bg-amber-500/[0.025]" : ""
                           }`}
                         >
-                          <td className="px-4 py-3.5 align-middle">
+                          <td className="px-5 py-3.5 align-middle">
                             <div className="font-semibold text-ink">{card.storeName}</div>
                             <div className="mt-1 flex items-center gap-2">
                               <button
@@ -529,7 +548,7 @@ export default function CardsPage() {
                             </div>
                           </td>
 
-                          <td className="px-4 py-3.5 align-middle">
+                          <td className="px-5 py-3.5 align-middle">
                             <div className="flex items-center gap-2">
                               <a
                                 href={targetUrl}
@@ -567,7 +586,7 @@ export default function CardsPage() {
                             </div>
                           </td>
 
-                          <td className="px-4 py-3.5 text-right align-middle">
+                          <td className="px-5 py-3.5 text-right align-middle">
                             <div className="inline-flex items-center gap-1.5">
                               <Link
                                 href={`/admin/taps?search=${encodeURIComponent(card.code)}&period=all`}
@@ -590,7 +609,7 @@ export default function CardsPage() {
                             </div>
                           </td>
 
-                          <td className="px-4 py-3.5 text-right align-middle tabular-nums">
+                          <td className="px-5 py-3.5 text-right align-middle tabular-nums">
                             <div className="font-medium text-ink">{formatRupiah(cardPrice)}</div>
                             <div className="mt-0.5 flex items-center justify-end gap-2 text-[11px]">
                               {hasCost ? (
@@ -619,7 +638,7 @@ export default function CardsPage() {
                             </div>
                           </td>
 
-                          <td className="px-4 py-3.5 text-right align-middle">
+                          <td className="px-5 py-3.5 text-right align-middle">
                             <div className="inline-flex items-center justify-end gap-1">
                               <button
                                 type="button"
@@ -692,8 +711,8 @@ export default function CardsPage() {
               return (
                 <div
                   key={card.code}
-                  className={`overflow-hidden rounded-2xl border bg-surface transition-colors ${
-                    !hasCost ? "border-amber-500/35" : "border-hairline"
+                  className={`overflow-hidden rounded-2xl border bg-surface shadow-card transition-colors ${
+                    !hasCost ? "border-amber-500/30" : "border-hairline"
                   }`}
                 >
                   <div className="p-4">
@@ -821,8 +840,8 @@ export default function CardsPage() {
                   </div>
 
                   {isExpanded && (
-                    <div className="space-y-3 border-t border-hairline bg-canvas/45 px-4 py-3.5">
-                      <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                    <div className="space-y-3 border-t border-hairline bg-canvas/55 px-4 py-3.5">
+                      <div className="grid grid-cols-3 gap-2 rounded-xl border border-hairline bg-canvas/70 p-2.5 text-center tabular-nums">
                         <div>
                           <div className="text-[11px] text-muted">Harga Jual</div>
                           <div className="mt-0.5 text-xs font-semibold text-ink">
@@ -842,7 +861,7 @@ export default function CardsPage() {
                                 setQuickCostCard(card);
                                 setQuickCostValue(25000);
                               }}
-                              className="mt-0.5 rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+                              className="mt-0.5 rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
                             >
                               Isi Modal
                             </button>
@@ -943,7 +962,7 @@ export default function CardsPage() {
           onClick={() => setQuickCostCard(null)}
         >
           <div
-            className="w-full max-w-sm overflow-hidden rounded-2xl border border-hairline bg-surface shadow-2xl"
+            className="w-full max-w-sm overflow-hidden rounded-2xl border border-strong bg-surface shadow-popover animate-modal-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
@@ -1004,7 +1023,7 @@ export default function CardsPage() {
           onClick={() => setEditingCard(null)}
         >
           <div
-            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-2xl"
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-strong bg-surface shadow-popover animate-modal-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-between border-b border-hairline px-5 py-4">

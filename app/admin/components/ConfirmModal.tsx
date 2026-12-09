@@ -56,7 +56,7 @@ export default function ConfirmModal({
       }}
     >
       <div
-        className="w-full max-w-sm overflow-hidden rounded-2xl border border-hairline bg-surface shadow-2xl"
+        className="w-full max-w-sm overflow-hidden rounded-2xl border border-strong bg-surface shadow-popover animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-4">
@@ -103,7 +103,7 @@ export default function ConfirmModal({
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="min-h-[40px] flex-1 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-subtle transition-colors hover:text-ink disabled:opacity-50"
+            className="min-h-[40px] flex-1 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-subtle transition-colors hover:border-strong hover:text-ink disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -111,7 +111,7 @@ export default function ConfirmModal({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
+            className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
               isDanger
                 ? "bg-rose-600 hover:bg-rose-500"
                 : "bg-amber-600 hover:bg-amber-500"

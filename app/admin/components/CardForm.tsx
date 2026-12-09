@@ -294,14 +294,15 @@ export default function CardForm({
           required
           autoCapitalize="none"
           autoCorrect="off"
+          spellCheck={false}
           readOnly={isEditing}
-          className={`w-full rounded-lg border border-hairline bg-elevated/70 px-3.5 py-2.5 font-mono text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20 ${
+          className={`w-full rounded-xl border border-hairline bg-elevated/70 px-3.5 py-2.5 font-mono text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20 ${
             isEditing ? "cursor-not-allowed opacity-60" : ""
           }`}
         />
 
         {!isEditing && showStockPicker && stockCodes.length > 0 && (
-          <div className="mt-2 rounded-lg border border-hairline bg-canvas p-2.5">
+          <div className="mt-2 rounded-xl border border-strong bg-canvas p-3 shadow-card">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-subtle">
               <span>Pilih kode cetak siap pakai:</span>
               <div className="flex items-center gap-2">
@@ -396,7 +397,7 @@ export default function CardForm({
           placeholder="cth: Cafe Kopi Senja"
           maxLength={100}
           required
-          className="w-full rounded-lg border border-hairline bg-elevated/70 px-3.5 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
+          className="w-full rounded-xl border border-hairline bg-elevated/70 px-3.5 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
         />
       </div>
 
@@ -404,17 +405,17 @@ export default function CardForm({
         <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-subtle">
           Tipe Tujuan Kartu
         </span>
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-hairline bg-canvas p-1">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-hairline bg-canvas p-1">
           <button
             type="button"
             onClick={() => setTargetType("google")}
             className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
               targetType === "google"
-                ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35"
+                ? "bg-elevated text-amber-300 shadow-card ring-1 ring-amber-500/30"
                 : "text-subtle hover:text-ink"
             }`}
           >
-            <Star className="h-3.5 w-3.5" />
+            <Star className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Google Review</span>
           </button>
 
@@ -423,7 +424,7 @@ export default function CardForm({
             onClick={() => setTargetType("instagram")}
             className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
               targetType === "instagram"
-                ? "bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/35"
+                ? "bg-elevated text-rose-300 shadow-card ring-1 ring-rose-500/30"
                 : "text-subtle hover:text-ink"
             }`}
           >
@@ -473,7 +474,8 @@ export default function CardForm({
             required={targetType === "google"}
             autoCapitalize="none"
             autoCorrect="off"
-            className="w-full rounded-lg border border-hairline bg-elevated/70 px-3.5 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
+            spellCheck={false}
+            className="w-full rounded-xl border border-hairline bg-elevated/70 px-3.5 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
           />
 
           {resolvedGoogleUrl && (
@@ -521,7 +523,8 @@ export default function CardForm({
             required={targetType === "instagram"}
             autoCapitalize="none"
             autoCorrect="off"
-            className="w-full rounded-lg border border-hairline bg-elevated/70 px-3.5 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
+            spellCheck={false}
+            className="w-full rounded-xl border border-hairline bg-elevated/70 px-3.5 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
           />
 
           {instagramUsername && (
@@ -669,7 +672,7 @@ export default function CardForm({
             <button
               type="button"
               onClick={onCancel}
-              className="min-h-[44px] flex-1 rounded-lg border border-hairline bg-elevated px-4 text-xs font-medium text-subtle transition-colors hover:text-ink"
+              className="min-h-[44px] flex-1 rounded-xl border border-hairline bg-elevated px-4 text-xs font-medium text-subtle transition-colors hover:border-strong hover:text-ink"
             >
               Batal
             </button>
@@ -677,10 +680,10 @@ export default function CardForm({
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white shadow-card transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span>{loading ? "Menyimpan..." : isEditing ? "Simpan Perubahan" : "Simpan & Hubungkan"}</span>
-            {!loading && <ArrowRight className="h-4 w-4" />}
+            {!loading && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
       )}

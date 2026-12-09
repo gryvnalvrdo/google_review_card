@@ -104,7 +104,9 @@ export default function StudioInspector({
               type="button"
               onClick={() => setTab(item.id)}
               className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors ${
-                active ? "bg-elevated text-ink ring-1 ring-white/10" : "text-subtle hover:text-ink"
+                active
+                  ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                  : "text-subtle hover:text-ink"
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
