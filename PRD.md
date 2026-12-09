@@ -52,7 +52,7 @@ Dokumen ini merancang perombakan antarmuka (*de-slopification*), modularisasi ko
 
 ### 4.2 Aturan UI Terstandar
 1. **Zero Emoji di Seluruh UI & Kode**: Gunakan ikon vektor `lucide-react` secara konsisten (`strokeWidth={1.75}` atau `2`).
-2. **Tipografi & Angka**: Gunakan font `Roboto` via `next/font/google` di seluruh antarmuka serta kelas `tabular-nums` untuk seluruh nominal Rupiah, kode kartu, persentase, dan jumlah tap.
+2. **Tipografi & Angka**: Gunakan font `Inter` via `next/font/google` di seluruh antarmuka serta kelas `tabular-nums` untuk seluruh nominal Rupiah, kode kartu, persentase, dan jumlah tap.
 3. **Hierarki Grid Responsif**:
    - **Mobile**: Flow 1 kolom yang lega, KPI ringkas 2 kolom bila mudah dibaca, bottom dock navigasi dengan `safe-area-inset-bottom`, target sentuh minimal `44px`.
    - **Desktop**: Container maksimal `1280px` (`max-w-7xl`), layout multi-kolom asimetris untuk workspace utama (form + live feed, grid/table daftar kartu, dual-pane Print Studio), tanpa ruang terbuang.
