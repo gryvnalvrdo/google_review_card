@@ -521,7 +521,7 @@ export default function TrendsTab({
               </p>
             </div>
 
-            <div className="inline-flex rounded-xl border border-hairline bg-canvas/80 p-1">
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-hairline bg-canvas/80 p-1.5 sm:inline-flex">
               {(
                 [
                   { id: "jam", label: "Jam Sibuk" },
@@ -537,7 +537,7 @@ export default function TrendsTab({
                     setSelectedDrilldownDate(null);
                     setSelectedWeekKey(null);
                   }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`min-h-[38px] rounded-xl px-3.5 text-xs font-semibold transition-colors ${
                     trenView === tab.id
                       ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
                       : "text-subtle hover:text-ink"
@@ -661,7 +661,7 @@ export default function TrendsTab({
               trendRange === 7 ? trendData7 : trendRange === 30 ? trendData30 : customTrendData;
             return (
               <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-1.5 rounded-2xl border border-hairline bg-canvas/80 p-1.5 sm:grid-cols-3">
                   {(
                     [
                       { id: 7, label: "7 Hari Terakhir", count: trendData7.reduce((s, d) => s + d.value, 0) },
@@ -673,14 +673,20 @@ export default function TrendsTab({
                       key={String(opt.id)}
                       type="button"
                       onClick={() => setTrendRange(opt.id)}
-                      className={`flex items-center justify-between rounded-xl border px-3.5 py-3 text-left text-xs transition-colors ${
+                      className={`flex min-h-[40px] items-center justify-between gap-2 rounded-xl px-3.5 text-left text-xs font-semibold transition-colors ${
                         trendRange === opt.id
-                          ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
-                          : "border-hairline bg-canvas/50 text-subtle hover:border-white/20 hover:text-ink"
+                          ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                          : "text-subtle hover:text-ink"
                       }`}
                     >
-                      <span className="font-semibold">{opt.label}</span>
-                      <span className="rounded bg-elevated px-2 py-0.5 font-mono font-semibold tabular-nums text-ink">
+                      <span>{opt.label}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                          trendRange === opt.id
+                            ? "bg-white/[0.08] text-ink"
+                            : "bg-white/[0.04] text-muted"
+                        }`}
+                      >
                         {opt.count} tap
                       </span>
                     </button>
@@ -781,32 +787,34 @@ export default function TrendsTab({
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          { id: "8w", label: "8 Minggu" },
-                          { id: "12w", label: "12 Minggu" },
-                          { id: "year", label: `Tahun ${selectedWeeklyYear}` },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setWeeklyPeriodType(opt.id);
-                            setWeekPageOffset(0);
-                            if (opt.id === "year") setSelectedWeeklyYear(new Date().getFullYear());
-                          }}
-                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                            weeklyPeriodType === opt.id
-                              ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
-                              : "border-hairline bg-canvas/50 text-subtle hover:text-ink"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-hairline bg-canvas/80 p-1.5">
+                        {(
+                          [
+                            { id: "8w", label: "8 Minggu" },
+                            { id: "12w", label: "12 Minggu" },
+                            { id: "year", label: `Tahun ${selectedWeeklyYear}` },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setWeeklyPeriodType(opt.id);
+                              setWeekPageOffset(0);
+                              if (opt.id === "year") setSelectedWeeklyYear(new Date().getFullYear());
+                            }}
+                            className={`min-h-[38px] rounded-xl px-3 text-xs font-semibold transition-colors ${
+                              weeklyPeriodType === opt.id
+                                ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                                : "text-subtle hover:text-ink"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
 
                       {allFlatMonths.length > 0 && (
                         <CustomSelect
@@ -820,7 +828,7 @@ export default function TrendsTab({
                           placeholder="Arsip Bulan"
                           ariaLabel="Pilih arsip bulan tren mingguan"
                           icon={<Calendar className="h-3.5 w-3.5 text-indigo-400" />}
-                          size="sm"
+                          size="md"
                           className="w-52"
                           menuClassName="w-64"
                         />

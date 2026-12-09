@@ -88,7 +88,7 @@ export default function StudioInspector({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-hairline bg-canvas p-1">
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-hairline bg-canvas/80 p-1.5">
         {(
           [
             { id: "qr", label: "Gaya & Logo", Icon: Palette },
@@ -103,13 +103,16 @@ export default function StudioInspector({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-colors ${
                 active
                   ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
                   : "text-subtle hover:text-ink"
               }`}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+              <Icon
+                aria-hidden="true"
+                className={`h-3.5 w-3.5 shrink-0 ${active ? "text-indigo-400" : "text-muted"}`}
+              />
               <span className="truncate">{item.label}</span>
             </button>
           );
@@ -121,7 +124,7 @@ export default function StudioInspector({
           <div className="space-y-3 rounded-xl border border-hairline bg-canvas/50 p-4">
             <div className="text-xs font-semibold text-ink">Logo Tengah &amp; Pola Titik</div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-surface p-1 sm:grid-cols-4">
               {(
                 [
                   { id: "none", label: "Polos" },
@@ -134,10 +137,10 @@ export default function StudioInspector({
                   key={item.id}
                   type="button"
                   onClick={() => onChangePlacement((p) => ({ ...p, logoType: item.id }))}
-                  className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                  className={`min-h-[36px] rounded-lg px-2.5 text-xs font-semibold transition-colors ${
                     (placement.logoType || "none") === item.id
-                      ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
-                      : "border-hairline bg-surface text-subtle hover:text-ink"
+                      ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                      : "text-subtle hover:text-ink"
                   }`}
                 >
                   {item.label}
@@ -147,7 +150,7 @@ export default function StudioInspector({
 
             <div className="space-y-2 border-t border-hairline pt-3">
               <span className="block text-xs text-subtle">Pola Titik QR</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-hairline bg-surface p-1">
                 {(
                   [
                     { id: "squares", label: "Kotak" },
@@ -159,10 +162,10 @@ export default function StudioInspector({
                     key={item.id}
                     type="button"
                     onClick={() => onChangePlacement((p) => ({ ...p, dotStyle: item.id }))}
-                    className={`min-h-[36px] rounded-lg border text-xs font-medium transition-colors ${
+                    className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
                       (placement.dotStyle || "squares") === item.id
-                        ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
-                        : "border-hairline bg-surface text-subtle hover:text-ink"
+                        ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                        : "text-subtle hover:text-ink"
                     }`}
                   >
                     {item.label}
@@ -188,14 +191,14 @@ export default function StudioInspector({
 
           <div className="space-y-3 rounded-xl border border-hairline bg-canvas/50 p-4">
             <div className="text-xs font-semibold text-ink">Latar Belakang QR</div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-surface p-1">
               <button
                 type="button"
                 onClick={() => onChangePlacement((p) => ({ ...p, style: "white_box" }))}
-                className={`min-h-[38px] rounded-lg border text-xs font-medium transition-colors ${
+                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
                   placement.style === "white_box"
-                    ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
-                    : "border-hairline bg-surface text-subtle hover:text-ink"
+                    ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                    : "text-subtle hover:text-ink"
                 }`}
               >
                 Kotak Penutup
@@ -203,10 +206,10 @@ export default function StudioInspector({
               <button
                 type="button"
                 onClick={() => onChangePlacement((p) => ({ ...p, style: "transparent" }))}
-                className={`min-h-[38px] rounded-lg border text-xs font-medium transition-colors ${
+                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
                   placement.style === "transparent"
-                    ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
-                    : "border-hairline bg-surface text-subtle hover:text-ink"
+                    ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                    : "text-subtle hover:text-ink"
                 }`}
               >
                 Transparan
@@ -453,22 +456,22 @@ export default function StudioInspector({
         <div className="space-y-4">
           <div className="space-y-3 rounded-xl border border-hairline bg-canvas/50 p-4">
             <div className="text-xs font-semibold text-ink">Resolusi Ekspor Cetak</div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-surface p-1 sm:grid-cols-4">
               {([1, 2, 3, 4] as const).map((factor) => (
                 <button
                   key={factor}
                   type="button"
                   onClick={() => onChangeUpscale(factor)}
-                  className={`flex flex-col items-center justify-center rounded-lg border py-2.5 text-xs transition-colors ${
+                  className={`flex flex-col items-center justify-center rounded-lg py-2 text-xs transition-colors ${
                     upscaleFactor === factor
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-200"
-                      : "border-hairline bg-surface text-subtle hover:text-ink"
+                      ? "bg-elevated text-emerald-300 shadow-card ring-1 ring-emerald-500/35"
+                      : "text-subtle hover:text-ink"
                   }`}
                 >
                   <span className="font-semibold">
                     {factor}x {factor === 2 ? "HD" : factor >= 3 ? "Ultra" : "Normal"}
                   </span>
-                  <span className="mt-0.5 font-mono text-[10px] opacity-80">
+                  <span className="mt-0.5 text-[10px] tabular-nums opacity-80">
                     {cardW * factor}x{cardH * factor}
                   </span>
                 </button>
@@ -478,7 +481,7 @@ export default function StudioInspector({
 
           <div className="space-y-3 rounded-xl border border-hairline bg-canvas/50 p-4">
             <div className="text-xs font-semibold text-ink">Filter Ketajaman Teks (Anti-Blur)</div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-hairline bg-surface p-1">
               {(
                 [
                   { id: "off", label: "Mati" },
@@ -490,10 +493,10 @@ export default function StudioInspector({
                   key={lvl.id}
                   type="button"
                   onClick={() => onChangeSharpen(lvl.id)}
-                  className={`min-h-[36px] rounded-lg border text-xs font-medium transition-colors ${
+                  className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
                     sharpenLevel === lvl.id
-                      ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
-                      : "border-hairline bg-surface text-subtle hover:text-ink"
+                      ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                      : "text-subtle hover:text-ink"
                   }`}
                 >
                   {lvl.label}

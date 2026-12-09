@@ -26,7 +26,7 @@ export interface CustomSelectProps {
   className?: string;
   menuClassName?: string;
   align?: "left" | "right";
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   disabled?: boolean;
 }
 
@@ -172,7 +172,12 @@ export default function CustomSelect({
     }
   }
 
-  const sizeClass = size === "sm" ? "h-[38px]" : "h-[42px]";
+  const sizeClass =
+    size === "sm"
+      ? "h-[38px] rounded-xl"
+      : size === "lg"
+      ? "h-[48px] rounded-2xl sm:h-[54px]"
+      : "h-[42px] rounded-xl";
   let optionCursor = 0;
 
   return (
@@ -190,7 +195,7 @@ export default function CustomSelect({
           else openMenu();
         }}
         onKeyDown={handleTriggerKeyDown}
-        className={`inline-flex ${sizeClass} w-full items-center justify-between gap-2 rounded-xl border px-3 text-left text-xs font-medium shadow-card transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`inline-flex ${sizeClass} w-full items-center justify-between gap-2 border px-3 text-left text-xs font-medium shadow-card transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
           open
             ? "border-indigo-500/60 bg-elevated text-ink ring-2 ring-indigo-500/20"
             : "border-hairline bg-surface text-ink hover:border-strong hover:bg-elevated/70"

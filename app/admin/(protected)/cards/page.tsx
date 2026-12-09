@@ -442,7 +442,11 @@ export default function CardsPage() {
           />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div
+          className={`grid gap-1.5 rounded-2xl border border-hairline bg-surface p-1.5 shadow-card ${
+            missingCostCount > 0 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"
+          }`}
+        >
           {(
             [
               { id: "all", label: "Semua", count: cards.length },
@@ -459,16 +463,49 @@ export default function CardsPage() {
                 key={chip.id}
                 type="button"
                 onClick={() => setPlatformFilter(chip.id)}
-                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors sm:px-3 ${
                   active
-                    ? "border-indigo-500/50 bg-elevated text-ink shadow-card ring-1 ring-white/10"
-                    : "border-hairline bg-surface text-subtle hover:border-strong hover:text-ink"
+                    ? chip.id === "missing_cost"
+                      ? "bg-amber-500/15 text-amber-200 shadow-card ring-1 ring-amber-500/35"
+                      : "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                    : "text-subtle hover:text-ink"
                 }`}
               >
-                {chip.id === "google" && <Star className="h-3 w-3 text-amber-400" aria-hidden="true" />}
-                {chip.id === "instagram" && <InstagramIcon className="h-3 w-3 text-rose-400" />}
-                <span>{chip.label}</span>
-                <span className="tabular-nums opacity-75">{chip.count}</span>
+                {chip.id === "all" && (
+                  <CreditCard
+                    className={`h-3.5 w-3.5 shrink-0 ${active ? "text-indigo-400" : "text-muted"}`}
+                    aria-hidden="true"
+                  />
+                )}
+                {chip.id === "google" && (
+                  <Star
+                    className={`h-3.5 w-3.5 shrink-0 ${active ? "text-amber-400" : "text-muted"}`}
+                    aria-hidden="true"
+                  />
+                )}
+                {chip.id === "instagram" && (
+                  <InstagramIcon
+                    className={`h-3.5 w-3.5 shrink-0 ${active ? "text-rose-400" : "text-muted"}`}
+                  />
+                )}
+                {chip.id === "missing_cost" && (
+                  <AlertTriangle
+                    className={`h-3.5 w-3.5 shrink-0 ${active ? "text-amber-300" : "text-muted"}`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="truncate">{chip.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                    chip.id === "missing_cost"
+                      ? "bg-amber-500/20 text-amber-200"
+                      : active
+                      ? "bg-white/[0.08] text-ink"
+                      : "bg-white/[0.05] text-subtle"
+                  }`}
+                >
+                  {chip.count}
+                </span>
               </button>
             );
           })}

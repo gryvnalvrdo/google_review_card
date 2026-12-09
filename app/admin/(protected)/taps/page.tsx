@@ -257,7 +257,7 @@ export default function TapsPage() {
     }
     return {
       title: "Semua Riwayat Tap",
-      subtitle: "Seluruh aktivitas tap sepanjang masa operasional",
+      subtitle: "Seluruh aktivitas tap dari semua waktu",
       entries: storeFilteredLogs,
       emptyMsg: "Belum ada aktivitas tap yang tercatat.",
     };
@@ -438,7 +438,7 @@ export default function TapsPage() {
       );
     return {
       monthKey: "all",
-      label: "Sepanjang Masa",
+      label: "Semua Waktu",
       total: byStore.reduce((s, x) => s + x.count, 0),
       byStore,
     };

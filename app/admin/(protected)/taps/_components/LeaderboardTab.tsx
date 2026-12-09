@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Calendar, ChevronDown, ChevronUp, Star, Trophy } from "lucide-react";
+import { Calendar, ChevronDown, ChevronUp, Clock, Star, Trophy } from "lucide-react";
 import { InstagramIcon } from "../../../components/BrandIcons";
 import CustomSelect from "../../../components/CustomSelect";
 import { formatFullDateTime, formatTapDateTime, timeAgo } from "../../../../../lib/format";
@@ -68,21 +68,25 @@ export default function LeaderboardTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-2.5 rounded-2xl border border-hairline bg-surface p-3 shadow-card sm:flex-row sm:items-center sm:justify-between sm:p-3.5">
-        <div className="grid grid-cols-2 gap-1 rounded-xl border border-hairline bg-canvas/80 p-1 sm:inline-flex">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <div className="grid flex-1 grid-cols-2 gap-1.5 rounded-2xl border border-hairline bg-surface p-1.5 shadow-card">
           <button
             type="button"
             onClick={() => {
               onSelectMonth(thisMonthKey);
               setExpandedStore(null);
             }}
-            className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors ${
               isCurrent
                 ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
                 : "text-subtle hover:text-ink"
             }`}
           >
-            Bulan Ini
+            <Calendar
+              className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? "text-indigo-400" : "text-muted"}`}
+              aria-hidden="true"
+            />
+            <span>Bulan Ini</span>
           </button>
 
           <button
@@ -91,13 +95,17 @@ export default function LeaderboardTab({
               onSelectMonth("all");
               setExpandedStore(null);
             }}
-            className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors ${
               isAllTime
                 ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
                 : "text-subtle hover:text-ink"
             }`}
           >
-            Sepanjang Masa
+            <Clock
+              className={`h-3.5 w-3.5 shrink-0 ${isAllTime ? "text-indigo-400" : "text-muted"}`}
+              aria-hidden="true"
+            />
+            <span>Semua Waktu</span>
           </button>
         </div>
 
@@ -112,9 +120,9 @@ export default function LeaderboardTab({
           ariaLabel="Pilih periode bulan leaderboard"
           icon={<Calendar className="h-3.5 w-3.5 text-indigo-400" />}
           align="right"
-          size="md"
-          className="w-full sm:w-[250px]"
-          menuClassName="sm:w-[290px]"
+          size="lg"
+          className="w-full shrink-0 sm:w-[270px]"
+          menuClassName="sm:w-[300px]"
         />
       </div>
 
@@ -137,7 +145,7 @@ export default function LeaderboardTab({
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                   )}
                   <span>
-                    {isAllTime ? "All Time" : isCurrent ? "Bulan berjalan" : "Arsip"}
+                    {isAllTime ? "Semua waktu" : isCurrent ? "Bulan berjalan" : "Arsip"}
                   </span>
                 </span>
               </div>

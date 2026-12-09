@@ -594,47 +594,54 @@ export default function PrintQRCodesPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-surface p-4 shadow-card">
         <div className="flex flex-wrap items-center gap-2">
           <span className="mr-1 text-xs font-medium text-subtle">Template:</span>
-          <button
-            type="button"
-            onClick={() => handleSelectMode("default")}
-            className={`min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition-colors ${
-              templateMode === "default"
-                ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
-                : "border-hairline bg-elevated text-subtle hover:text-ink"
-            }`}
-          >
-            Standar Hantic
-          </button>
+          <div className="inline-flex flex-wrap items-center gap-1.5 rounded-2xl border border-hairline bg-canvas/80 p-1.5">
+            <button
+              type="button"
+              onClick={() => handleSelectMode("default")}
+              className={`min-h-[38px] rounded-xl px-3 text-xs font-semibold transition-colors ${
+                templateMode === "default"
+                  ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                  : "text-subtle hover:text-ink"
+              }`}
+            >
+              Standar Hantic
+            </button>
 
-          {customImg ? (
-            <div className="inline-flex overflow-hidden rounded-lg border border-hairline">
-              <button
-                type="button"
-                onClick={() => handleSelectMode("custom")}
-                className={`min-h-[36px] px-3 text-xs font-semibold transition-colors ${
+            {customImg && (
+              <div
+                className={`inline-flex items-center overflow-hidden rounded-xl transition-colors ${
                   templateMode === "custom"
-                    ? "bg-indigo-500/20 text-indigo-200"
-                    : "bg-elevated text-subtle hover:text-ink"
+                    ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                    : "text-subtle"
                 }`}
               >
-                {customImageName ? customImageName.slice(0, 20) : "Desain Klien"}
-              </button>
-              <button
-                type="button"
-                onClick={handleCloseAndResetCustom}
-                className="border-l border-hairline bg-elevated px-2.5 text-rose-300 hover:bg-rose-500/15"
-                title="Hapus desain klien"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ) : (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode("custom")}
+                  className="min-h-[38px] px-3 text-xs font-semibold hover:text-ink"
+                >
+                  {customImageName ? customImageName.slice(0, 20) : "Desain Klien"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseAndResetCustom}
+                  className="min-h-[38px] border-l border-hairline px-2.5 text-rose-300 hover:bg-rose-500/15"
+                  title="Hapus desain klien"
+                  aria-label="Hapus desain klien"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!customImg && (
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-dashed border-hairline bg-elevated px-3 text-xs font-medium text-subtle hover:border-white/25 hover:text-ink"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-dashed border-hairline bg-elevated px-3 text-xs font-medium text-subtle hover:border-strong hover:text-ink"
             >
-              <Upload className="h-3.5 w-3.5" />
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Upload Desain Klien</span>
             </button>
           )}
@@ -870,16 +877,16 @@ export default function PrintQRCodesPage() {
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-hairline bg-canvas/80 p-1.5">
             {[10, 25, 50, 100, 200].map((n) => (
               <button
                 key={n}
                 type="button"
                 onClick={() => setCount(n)}
-                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold tabular-nums transition-colors ${
+                className={`min-h-[36px] rounded-xl px-3 text-xs font-semibold tabular-nums transition-colors ${
                   count === n
-                    ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
-                    : "border-hairline bg-elevated text-subtle hover:text-ink"
+                    ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
+                    : "text-subtle hover:text-ink"
                 }`}
               >
                 {n}

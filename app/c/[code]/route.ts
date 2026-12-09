@@ -12,7 +12,7 @@ const NOT_ACTIVE_HTML = `<!doctype html>
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
       body {
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         background: #0B0D12;
         color: #E6EAF2;
         min-height: 100vh;
@@ -86,7 +86,7 @@ function retryHtml(code: string) {
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
       body {
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         background: #0B0D12;
         color: #E6EAF2;
         min-height: 100vh;
@@ -183,7 +183,7 @@ function instagramBridgeHtml(
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
       body {
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         background: #0B0D12;
         color: #E6EAF2;
         min-height: 100vh;
@@ -231,7 +231,6 @@ function instagramBridgeHtml(
         font-weight: 600;
         font-size: 0.875rem;
         margin-bottom: 14px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
       p { color: #9BA3B4; font-size: 0.85rem; line-height: 1.6; margin-bottom: 20px; }
       .btn-primary {

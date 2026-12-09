@@ -405,30 +405,37 @@ export default function CardForm({
         <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-subtle">
           Tipe Tujuan Kartu
         </span>
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-hairline bg-canvas p-1">
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-hairline bg-canvas/80 p-1.5">
           <button
             type="button"
             onClick={() => setTargetType("google")}
-            className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors ${
               targetType === "google"
-                ? "bg-elevated text-amber-300 shadow-card ring-1 ring-amber-500/30"
+                ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
                 : "text-subtle hover:text-ink"
             }`}
           >
-            <Star className="h-3.5 w-3.5" aria-hidden="true" />
+            <Star
+              className={`h-3.5 w-3.5 ${targetType === "google" ? "text-amber-400" : "text-muted"}`}
+              aria-hidden="true"
+            />
             <span>Google Review</span>
           </button>
 
           <button
             type="button"
             onClick={() => setTargetType("instagram")}
-            className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors ${
               targetType === "instagram"
-                ? "bg-elevated text-rose-300 shadow-card ring-1 ring-rose-500/30"
+                ? "bg-elevated text-ink shadow-card ring-1 ring-white/10"
                 : "text-subtle hover:text-ink"
             }`}
           >
-            <InstagramIcon className="h-3.5 w-3.5" />
+            <InstagramIcon
+              className={`h-3.5 w-3.5 ${
+                targetType === "instagram" ? "text-rose-400" : "text-muted"
+              }`}
+            />
             <span>Instagram</span>
           </button>
         </div>

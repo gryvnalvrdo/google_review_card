@@ -86,7 +86,7 @@ export default function TapFeedTab({
   return (
     <div className="space-y-4">
       {!hasSearch && (
-        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-hairline bg-surface p-1.5 shadow-card lg:hidden">
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-hairline bg-surface p-1.5 shadow-card lg:hidden">
           <button
             type="button"
             onClick={() => setMobileSubView("feed")}

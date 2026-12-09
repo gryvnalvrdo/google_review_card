@@ -12,8 +12,18 @@
     min-height: 100%;
     background-color: var(--bg-canvas);
     color: var(--text-ink);
+    font-family: var(--font-sans, "Inter"), "Inter", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     overflow-x: clip;
+  }
+
+  button,
+  input,
+  select,
+  textarea,
+  code,
+  pre {
+    font-family: inherit;
   }
 
   button,
