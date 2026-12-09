@@ -128,12 +128,12 @@ export default function LeaderboardTab({
 
       {mg ? (
         <div className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-elevated/35 px-4 py-4 sm:px-5">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center justify-between gap-3 border-b border-hairline bg-elevated/35 px-4 py-4 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <h3 className="text-sm font-semibold text-ink sm:text-base">Rekap {mg.label}</h3>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                     isAllTime
                       ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-300"
                       : isCurrent
@@ -154,15 +154,15 @@ export default function LeaderboardTab({
               </p>
             </div>
 
-            <div className="text-right">
+            <div className="shrink-0 text-right">
               <div
-                className={`text-2xl font-semibold tracking-tight tabular-nums sm:text-[28px] ${
+                className={`text-2xl font-semibold leading-none tracking-tight tabular-nums sm:text-[28px] ${
                   isCurrent ? "text-emerald-300" : "text-ink"
                 }`}
               >
                 {mg.total.toLocaleString("id-ID")}
               </div>
-              <div className="text-[10px] font-medium uppercase tracking-wider text-muted">
+              <div className="mt-1 text-[10px] font-medium uppercase tracking-wider text-muted">
                 Total Tap
               </div>
             </div>

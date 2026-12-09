@@ -26,7 +26,7 @@ Skill ini memastikan seluruh antarmuka admin dan halaman publik mengikuti standa
    - Tidak ada kotak bersarang (*card-inside-card*) dengan banyak border berwarna.
    - Gunakan maksimal 1 warna aksen primer (`indigo`) ditambah warna semantik seperlunya (`emerald` aktif/profit, `amber` peringatan/review, `rose` hapus/Instagram).
 4. **Tipografi & Angka Rapi**:
-   - Seluruh antarmuka memakai font `Inter` secara konsisten.
+   - Seluruh antarmuka memakai font `Roboto` secara konsisten.
    - Nominal `Rp`, kode kartu, waktu, dan jumlah tap wajib memakai `tabular-nums`.
 
 ## Checklist Layout Desktop & Mobile

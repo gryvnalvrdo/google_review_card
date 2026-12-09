@@ -9,8 +9,8 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-sans, 'Inter')", "Inter", "system-ui", "-apple-system", "sans-serif"],
-        mono: ["var(--font-sans, 'Inter')", "Inter", "system-ui", "-apple-system", "sans-serif"],
+        sans: ["var(--font-sans, 'Roboto')", "Roboto", "system-ui", "-apple-system", "sans-serif"],
+        mono: ["var(--font-sans, 'Roboto')", "Roboto", "system-ui", "-apple-system", "sans-serif"],
       },
       colors: {
         canvas: "var(--bg-canvas)",

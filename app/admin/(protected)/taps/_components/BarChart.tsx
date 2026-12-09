@@ -98,7 +98,7 @@ export default function BarChart({
                 fill="#9BA3B4"
                 fontSize={isMobile ? 9.5 : 10.5}
                 fontWeight={600}
-                fontFamily="var(--font-sans, 'Inter'), Inter, system-ui, sans-serif"
+                fontFamily="var(--font-sans, 'Roboto'), Roboto, system-ui, sans-serif"
                 textAnchor="end"
               >
                 {val}
@@ -218,7 +218,7 @@ export default function BarChart({
                   }
                   fontSize={valFontSize}
                   fontWeight={isMaxVal || isHighlight ? 700 : 600}
-                  fontFamily="var(--font-sans, 'Inter'), Inter, system-ui, sans-serif"
+                  fontFamily="var(--font-sans, 'Roboto'), Roboto, system-ui, sans-serif"
                   textAnchor="middle"
                 >
                   {d.value}

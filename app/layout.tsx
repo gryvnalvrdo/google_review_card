@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Roboto } from "next/font/google";
 import "./styles/tokens.css";
 import "./styles/animations.css";
 import "./globals.css";
 
-const inter = Inter({
+const roboto = Roboto({
   subsets: ["latin"],
+  weight: ["400", "500", "700"],
   variable: "--font-sans",
   display: "swap",
 });
@@ -20,8 +21,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" className={`${inter.variable} ${inter.className}`}>
-      <body className={`${inter.className} bg-canvas font-sans text-ink antialiased selection:bg-indigo-500/30 selection:text-ink`}>
+    <html lang="id" className={`${roboto.variable} ${roboto.className}`}>
+      <body className={`${roboto.className} bg-canvas font-sans text-ink antialiased selection:bg-indigo-500/30 selection:text-ink`}>
         {children}
       </body>
     </html>

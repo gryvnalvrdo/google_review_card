@@ -142,9 +142,9 @@ export default function TapFeedTab({
             </div>
           ) : (
             <div className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-card">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-elevated/35 px-4 py-4 sm:px-5">
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-ink">
+              <div className="flex items-center justify-between gap-3 border-b border-hairline bg-elevated/35 px-4 py-4 sm:px-5">
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-sm font-semibold text-ink">
                     {hasSearch ? `Riwayat Tap: ${search.trim()}` : activePeriodInfo.title}
                   </h3>
                   <p className="mt-0.5 text-xs text-subtle">
@@ -154,7 +154,7 @@ export default function TapFeedTab({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   {hasSearch && (
                     <button
                       type="button"

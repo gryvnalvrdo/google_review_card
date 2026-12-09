@@ -12,7 +12,7 @@
     min-height: 100%;
     background-color: var(--bg-canvas);
     color: var(--text-ink);
-    font-family: var(--font-sans, "Inter"), "Inter", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans, "Roboto"), "Roboto", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     overflow-x: clip;
   }

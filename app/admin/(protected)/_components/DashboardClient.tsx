@@ -300,20 +300,20 @@ export default function DashboardClient() {
 
         <div className="space-y-5 lg:col-span-7 xl:col-span-8">
           <div className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-card">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-elevated/35 px-4 py-4 sm:px-5">
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-sm font-semibold text-ink">Aktivitas Tap Terbaru</h2>
+            <div className="flex items-center justify-between gap-2 border-b border-hairline bg-elevated/35 px-4 py-4 sm:px-5">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <h2 className="truncate text-sm font-semibold text-ink">Aktivitas Tap Terbaru</h2>
                 {unseenTapCount > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
                     {unseenTapCount} Baru
                   </span>
                 ) : (
-                  <span className="text-[11px] text-muted">Tersinkron</span>
+                  <span className="hidden shrink-0 text-[11px] text-muted sm:inline">Tersinkron</span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => loadAll(true)}
