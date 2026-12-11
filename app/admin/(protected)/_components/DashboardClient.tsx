@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -32,6 +32,8 @@ export default function DashboardClient() {
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null);
   const [showMobileSheet, setShowMobileSheet] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
+  const [, setClockTick] = useState(0);
+  const isFetchingRef = useRef(false);
 
   const activeCardMap = useMemo(() => new Map(cards.map((c) => [c.code, c.storeName])), [cards]);
   const activeCodesSet = useMemo(() => new Set(cards.map((c) => c.code)), [cards]);
@@ -67,6 +69,8 @@ export default function DashboardClient() {
   }, [validTapLogs, lastVisitedAt]);
 
   const loadAll = useCallback(async (isManual = false) => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     if (isManual) setRefreshing(true);
     const prevVisit =
       typeof window !== "undefined"
@@ -96,6 +100,7 @@ export default function DashboardClient() {
         setStockCodes(d.codes ?? []);
       }
     } finally {
+      isFetchingRef.current = false;
       setLoadingData(false);
       setRefreshing(false);
     }
@@ -122,10 +127,14 @@ export default function DashboardClient() {
       if (document.visibilityState === "visible") {
         loadAll(false);
       }
-    }, 45000);
+    }, 15000);
+    const clockInterval = setInterval(() => {
+      if (document.visibilityState === "visible") setClockTick((t) => t + 1);
+    }, 30000);
 
     return () => {
       clearInterval(interval);
+      clearInterval(clockInterval);
       window.removeEventListener("focus", handleSync);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("storage", handleStorage);

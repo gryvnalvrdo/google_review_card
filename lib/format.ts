@@ -3,6 +3,19 @@ export function formatRupiah(amount: number | undefined | null): string {
   return `Rp ${num.toLocaleString("id-ID")}`;
 }
 
+export function getLocalTimeZoneLabel(date = new Date()): string {
+  const offset = date.getTimezoneOffset();
+  if (offset === -420) return "WIB";
+  if (offset === -480) return "WITA";
+  if (offset === -540) return "WIT";
+  try {
+    const parts = new Intl.DateTimeFormat("id-ID", { timeZoneName: "short" }).formatToParts(date);
+    const tzPart = parts.find((p) => p.type === "timeZoneName");
+    if (tzPart?.value) return tzPart.value;
+  } catch {}
+  return "";
+}
+
 export function toDateInputValue(d: Date): string {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -77,7 +90,7 @@ export function timeAgo(iso: string): string {
   if (Number.isNaN(target.getTime())) return "";
 
   const now = new Date();
-  const diffMs = now.getTime() - target.getTime();
+  const diffMs = Math.max(0, now.getTime() - target.getTime());
   const mins = Math.floor(diffMs / 60000);
 
   if (mins < 1) return "Baru saja";

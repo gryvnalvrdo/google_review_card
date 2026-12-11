@@ -1,4 +1,4 @@
-import { formatDateShortIndo, toDateInputValue } from "../../../../../lib/format";
+import { formatDateShortIndo, parseDateSafe, toDateInputValue } from "../../../../../lib/format";
 import type { TapLogEntry } from "../../../../../lib/types";
 
 export type ChartBarItem = {
@@ -250,8 +250,8 @@ export function buildCustomDailyTrend(
   customStartDate: string,
   customEndDate: string
 ): ChartBarItem[] {
-  const start = new Date(customStartDate);
-  const end = new Date(customEndDate);
+  const start = parseDateSafe(customStartDate);
+  const end = parseDateSafe(customEndDate);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return [];
 
   const days: ChartBarItem[] = [];

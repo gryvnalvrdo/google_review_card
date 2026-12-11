@@ -4,7 +4,12 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, Calendar, ChevronLeft, ChevronRight, Clock, Star } from "lucide-react";
 import { InstagramIcon } from "../../../components/BrandIcons";
 import CustomSelect from "../../../components/CustomSelect";
-import { formatDateIndo, formatDateShortIndo, toDateInputValue } from "../../../../../lib/format";
+import {
+  formatDateIndo,
+  formatDateShortIndo,
+  parseDateSafe,
+  toDateInputValue,
+} from "../../../../../lib/format";
 import type { TapLogEntry } from "../../../../../lib/types";
 import {
   buildCustomDailyTrend,
@@ -239,9 +244,9 @@ export default function TrendsTab({
 
   const trendRangeLogs = useMemo(() => {
     if (trendRange === "custom") {
-      const s = new Date(customStartDate);
+      const s = parseDateSafe(customStartDate);
       s.setHours(0, 0, 0, 0);
-      const e = new Date(customEndDate);
+      const e = parseDateSafe(customEndDate);
       e.setHours(23, 59, 59, 999);
       return storeFilteredLogs.filter((l) => {
         const t = new Date(l.tappedAt);

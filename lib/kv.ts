@@ -9,7 +9,7 @@ export type TapLogEntry = {
 async function retryOrThrow<T>(
   fn: () => Promise<T>,
   maxAttempts = 3,
-  delayMs = 300
+  delayMs = 250
 ): Promise<T> {
   let lastErr: unknown;
   for (let i = 0; i < maxAttempts; i++) {
@@ -37,22 +37,28 @@ export type CardRecord = {
 
 const KEY_PREFIX = "card:";
 const TAP_PREFIX = "tap:";
+const TAP_RESET_PREFIX = "tap_reset:";
 const INDEX_KEY = "card:_index";
 const STOK_INDEX = "stok:_index";
 const STOK_TIMED = "stok:_timed";
 const TAP_LOG_KEY = "tap_log";
 const TAP_LOG_MAX = 25000;
+const RAW_CHUNK_SIZE = 5000;
 
 const kvUrl = process.env.KV_REST_API_URL || process.env.KV_REST_API_URL_KV_REST_API_URL;
 const kvToken = process.env.KV_REST_API_TOKEN || process.env.KV_REST_API_URL_KV_REST_API_TOKEN;
 
 const memoryStore = new Map<string, CardRecord>();
 const tapStore = new Map<string, number>();
+const tapResetStore = new Map<string, number>();
 const stokStore = new Map<string, number>();
 const tapLogStore: TapLogEntry[] = [];
 
 const hasKv = Boolean(kvUrl && kvToken);
 const vercelKv = hasKv ? createClient({ url: kvUrl!, token: kvToken! }) : null;
+const rawVercelKv = hasKv
+  ? createClient({ url: kvUrl!, token: kvToken!, automaticDeserialization: false })
+  : null;
 
 if (!hasKv && memoryStore.size === 0) {
   const sampleStores = [
@@ -108,30 +114,59 @@ if (!hasKv && memoryStore.size === 0) {
   }
 }
 
-const cardMemCache = new Map<string, { card: CardRecord | null; expires: number }>();
+const lastKnownCards = new Map<string, CardRecord>();
+
+function parseTapEntry(item: unknown): TapLogEntry | null {
+  if (!item) return null;
+  if (typeof item === "string") {
+    try {
+      const parsed = JSON.parse(item) as TapLogEntry;
+      return parsed && typeof parsed.code === "string" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  const obj = item as TapLogEntry;
+  return obj && typeof obj.code === "string" ? obj : null;
+}
+
+async function readRawTapLogChunks(maxItems: number): Promise<string[]> {
+  if (!rawVercelKv) return [];
+  const target = Math.min(maxItems, TAP_LOG_MAX);
+  const all: string[] = [];
+  for (let offset = 0; offset < target; offset += RAW_CHUNK_SIZE) {
+    const end = Math.min(offset + RAW_CHUNK_SIZE - 1, target - 1);
+    const chunk = await rawVercelKv.lrange<string>(TAP_LOG_KEY, offset, end);
+    if (!chunk || chunk.length === 0) break;
+    for (const item of chunk) {
+      all.push(typeof item === "string" ? item : JSON.stringify(item));
+    }
+    const expected = end - offset + 1;
+    if (chunk.length < expected) break;
+  }
+  return all;
+}
 
 export async function getCard(code: string): Promise<CardRecord | null> {
   const normalized = (code || "").trim();
   if (!normalized) return null;
-
-  const now = Date.now();
-  const cached = cardMemCache.get(normalized);
-  if (cached && cached.expires > now) {
-    return cached.card;
-  }
 
   if (hasKv && vercelKv) {
     try {
       const data = await retryOrThrow(() =>
         vercelKv!.get<CardRecord>(KEY_PREFIX + normalized)
       );
-      const res = data ?? null;
-      cardMemCache.set(normalized, { card: res, expires: now + 45000 });
-      return res;
+      if (data) {
+        lastKnownCards.set(normalized, data);
+        return data;
+      }
+      lastKnownCards.delete(normalized);
+      return null;
     } catch (err) {
-      if (cached?.card) {
-        console.warn("KV fetch error, using stale cached card for code=" + normalized, err);
-        return cached.card;
+      const fallback = lastKnownCards.get(normalized);
+      if (fallback) {
+        console.warn("KV fetch error, using last known card for code=" + normalized, err);
+        return fallback;
       }
       throw err;
     }
@@ -141,81 +176,80 @@ export async function getCard(code: string): Promise<CardRecord | null> {
 }
 
 export async function setCard(record: CardRecord): Promise<void> {
-  cardMemCache.set(record.code, { card: record, expires: Date.now() + 45000 });
+  lastKnownCards.set(record.code, record);
 
   if (hasKv && vercelKv) {
-    await vercelKv.set(KEY_PREFIX + record.code, record);
-    await vercelKv.sadd(INDEX_KEY, record.code);
+    await retryOrThrow(async () => {
+      const pipe = vercelKv!.pipeline();
+      pipe.set(KEY_PREFIX + record.code, record);
+      pipe.sadd(INDEX_KEY, record.code);
+      await pipe.exec();
+    });
     return;
   }
   memoryStore.set(record.code, record);
 }
 
-async function replaceTapLogList(validLogs: TapLogEntry[], suffix: string): Promise<void> {
-  if (!vercelKv) return;
-  if (validLogs.length === 0) {
-    await vercelKv.del(TAP_LOG_KEY);
+export async function recordTap(entry: TapLogEntry): Promise<void> {
+  if (hasKv && vercelKv) {
+    await retryOrThrow(async () => {
+      const pipe = vercelKv!.pipeline();
+      pipe.incr(TAP_PREFIX + entry.code);
+      pipe.lpush(TAP_LOG_KEY, JSON.stringify(entry));
+      pipe.ltrim(TAP_LOG_KEY, 0, TAP_LOG_MAX - 1);
+      await pipe.exec();
+    }, 3, 250);
     return;
   }
 
-  const tempKey = `${TAP_LOG_KEY}:${suffix}:${Date.now()}`;
-  const serialized = validLogs.map((e) => JSON.stringify(e));
-  const CHUNK_SIZE = 500;
-  for (let i = 0; i < serialized.length; i += CHUNK_SIZE) {
-    await vercelKv.rpush(tempKey, ...serialized.slice(i, i + CHUNK_SIZE));
+  tapStore.set(entry.code, (tapStore.get(entry.code) ?? 0) + 1);
+  tapLogStore.unshift(entry);
+  if (tapLogStore.length > TAP_LOG_MAX) {
+    tapLogStore.splice(TAP_LOG_MAX);
   }
-  await vercelKv.rename(tempKey, TAP_LOG_KEY);
 }
 
 export async function resetCardTaps(code: string): Promise<void> {
-  if (hasKv && vercelKv) {
-    const delTapPromise = vercelKv.del(TAP_PREFIX + code);
+  const resetTs = Date.now();
+  if (hasKv && vercelKv && rawVercelKv) {
+    await retryOrThrow(async () => {
+      const pipe = vercelKv!.pipeline();
+      pipe.del(TAP_PREFIX + code);
+      pipe.set(TAP_RESET_PREFIX + code, resetTs);
+      await pipe.exec();
+    });
+
     try {
-      const rawLogs = await vercelKv.lrange<string>(TAP_LOG_KEY, 0, TAP_LOG_MAX - 1);
-      if (rawLogs && rawLogs.length > 0) {
-        const remaining: TapLogEntry[] = [];
-        let removedAny = false;
-        let hasMalformed = false;
-        let isOutOfOrder = false;
-        let prevTs = Number.POSITIVE_INFINITY;
-
-        for (const item of rawLogs) {
-          let entry: TapLogEntry | null = null;
-          if (typeof item === "string") {
-            try { entry = JSON.parse(item) as TapLogEntry; } catch { entry = null; }
-          } else {
-            entry = item as unknown as TapLogEntry;
+      const rawItems = await readRawTapLogChunks(TAP_LOG_MAX);
+      if (rawItems.length > 0) {
+        const toRemoveSet = new Set<string>();
+        for (const rawItem of rawItems) {
+          const parsed = parseTapEntry(rawItem);
+          if (!parsed || parsed.code !== code) continue;
+          const ts = new Date(parsed.tappedAt).getTime();
+          if (Number.isNaN(ts) || ts <= resetTs) {
+            toRemoveSet.add(rawItem);
           }
-
-          if (!entry || !entry.code) {
-            hasMalformed = true;
-            continue;
-          }
-          if (entry.code === code) {
-            removedAny = true;
-            continue;
-          }
-
-          const ts = new Date(entry.tappedAt).getTime();
-          if (ts > prevTs) isOutOfOrder = true;
-          prevTs = ts;
-          remaining.push(entry);
         }
-
-        if (removedAny || hasMalformed || isOutOfOrder) {
-          remaining.sort((a, b) => new Date(b.tappedAt).getTime() - new Date(a.tappedAt).getTime());
-          await replaceTapLogList(remaining, "reset");
+        const toRemove = Array.from(toRemoveSet);
+        const BATCH = 200;
+        for (let i = 0; i < toRemove.length; i += BATCH) {
+          const slice = toRemove.slice(i, i + BATCH);
+          const pipe = rawVercelKv.pipeline();
+          for (const item of slice) {
+            pipe.lrem(TAP_LOG_KEY, 0, item);
+          }
+          await pipe.exec();
         }
       }
     } catch (e) {
-      console.error("Gagal membersihkan tap_log untuk kode", code, e);
+      console.error("Gagal membersihkan entri tap_log lama untuk kode", code, e);
     }
-
-    await delTapPromise;
     return;
   }
 
   tapStore.delete(code);
+  tapResetStore.set(code, resetTs);
   for (let i = tapLogStore.length - 1; i >= 0; i--) {
     if (tapLogStore[i].code === code) {
       tapLogStore.splice(i, 1);
@@ -224,24 +258,42 @@ export async function resetCardTaps(code: string): Promise<void> {
 }
 
 export async function deleteCard(code: string): Promise<void> {
-  cardMemCache.delete(code);
+  lastKnownCards.delete(code);
   await resetCardTaps(code);
   if (hasKv && vercelKv) {
-    await Promise.all([
-      vercelKv.del(KEY_PREFIX + code),
-      vercelKv.srem(INDEX_KEY, code),
-    ]);
+    await retryOrThrow(async () => {
+      const pipe = vercelKv!.pipeline();
+      pipe.del(KEY_PREFIX + code);
+      pipe.del(TAP_RESET_PREFIX + code);
+      pipe.srem(INDEX_KEY, code);
+      await pipe.exec();
+    });
     return;
   }
   memoryStore.delete(code);
+  tapResetStore.delete(code);
 }
 
 export async function incrementTapCount(code: string): Promise<void> {
   if (hasKv && vercelKv) {
-    await vercelKv.incr(TAP_PREFIX + code);
+    await retryOrThrow(() => vercelKv!.incr(TAP_PREFIX + code));
     return;
   }
   tapStore.set(code, (tapStore.get(code) ?? 0) + 1);
+}
+
+export async function addTapLog(entry: TapLogEntry): Promise<void> {
+  if (hasKv && vercelKv) {
+    await retryOrThrow(async () => {
+      const pipe = vercelKv!.pipeline();
+      pipe.lpush(TAP_LOG_KEY, JSON.stringify(entry));
+      pipe.ltrim(TAP_LOG_KEY, 0, TAP_LOG_MAX - 1);
+      await pipe.exec();
+    });
+    return;
+  }
+  tapLogStore.unshift(entry);
+  if (tapLogStore.length > TAP_LOG_MAX) tapLogStore.splice(TAP_LOG_MAX);
 }
 
 export async function listCards(): Promise<(CardRecord & { tapCount: number })[]> {
@@ -252,66 +304,44 @@ export async function listCards(): Promise<(CardRecord & { tapCount: number })[]
     const cardKeys = codes.map((c) => KEY_PREFIX + c);
     const tapKeys = codes.map((c) => TAP_PREFIX + c);
 
-    const [rawRecords, rawTaps, rawLogs] = await Promise.all([
-      cardKeys.length > 0
-        ? vercelKv.mget<CardRecord[]>(...cardKeys).catch(() => Promise.all(codes.map((c) => getCard(c))))
-        : [],
-      tapKeys.length > 0
-        ? vercelKv.mget<number[]>(...tapKeys).catch(() => Promise.all(codes.map((c) => vercelKv!.get<number>(TAP_PREFIX + c).then((v) => v ?? 0))))
-        : [],
-      vercelKv.lrange<string>(TAP_LOG_KEY, 0, TAP_LOG_MAX - 1).catch(() => []),
+    const [rawRecords, rawTaps] = await Promise.all([
+      vercelKv
+        .mget<CardRecord[]>(...cardKeys)
+        .catch(() => Promise.all(codes.map((c) => getCard(c)))),
+      vercelKv
+        .mget<number[]>(...tapKeys)
+        .catch(() =>
+          Promise.all(
+            codes.map((c) => vercelKv!.get<number>(TAP_PREFIX + c).then((v) => v ?? 0))
+          )
+        ),
     ]);
 
     const records = (rawRecords as (CardRecord | null)[]) ?? [];
-    const taps = ((rawTaps as (number | null)[]) ?? []).map((v) => (typeof v === "number" ? v : 0));
+    const taps = ((rawTaps as (number | null)[]) ?? []).map((v) =>
+      typeof v === "number" ? v : 0
+    );
 
-    const now = Date.now();
     for (const r of records) {
       if (r && r.code) {
-        cardMemCache.set(r.code, { card: r, expires: now + 45000 });
-      }
-    }
-
-    const logCounts = new Map<string, number>();
-    if (rawLogs && rawLogs.length > 0) {
-      for (const item of rawLogs) {
-        let entry: TapLogEntry | null = null;
-        if (typeof item === "string") {
-          try { entry = JSON.parse(item); } catch {}
-        } else {
-          entry = item as unknown as TapLogEntry;
-        }
-        if (entry && entry.code) {
-          logCounts.set(entry.code, (logCounts.get(entry.code) ?? 0) + 1);
-        }
+        lastKnownCards.set(r.code, r);
       }
     }
 
     return records
       .map((r, i) => {
         if (!r) return null;
-        const code = r.code;
-        const countFromLogs = logCounts.get(code) ?? 0;
-        const hasLogsInSystem = rawLogs && rawLogs.length > 0;
-        const tapCount = hasLogsInSystem ? countFromLogs : (taps[i] ?? 0);
-
-        if (hasLogsInSystem && taps[i] !== countFromLogs) {
-          vercelKv.set(TAP_PREFIX + code, countFromLogs).catch(() => {});
-        }
-
-        return { ...r, tapCount };
+        return {
+          ...r,
+          tapCount: taps[i] ?? 0,
+        };
       })
       .filter((r): r is CardRecord & { tapCount: number } => r !== null);
   }
 
-  const activeCodes = new Set(memoryStore.keys());
-  const valid = tapLogStore.filter((e) => activeCodes.has(e.code));
-  const logCounts = new Map<string, number>();
-  valid.forEach((l) => logCounts.set(l.code, (logCounts.get(l.code) ?? 0) + 1));
-
   return Array.from(memoryStore.values()).map((r) => ({
     ...r,
-    tapCount: logCounts.get(r.code) ?? (tapStore.get(r.code) ?? 0),
+    tapCount: tapStore.get(r.code) ?? 0,
   }));
 }
 
@@ -390,88 +420,74 @@ export async function getStokCount(): Promise<number> {
   return stokStore.size;
 }
 
-export async function addTapLog(entry: TapLogEntry): Promise<void> {
-  if (hasKv && vercelKv) {
-    await vercelKv.lpush(TAP_LOG_KEY, JSON.stringify(entry));
-    await vercelKv.ltrim(TAP_LOG_KEY, 0, TAP_LOG_MAX - 1);
-    return;
-  }
-  tapLogStore.unshift(entry);
-  if (tapLogStore.length > TAP_LOG_MAX) tapLogStore.splice(TAP_LOG_MAX);
-}
-
 export async function getTapLogs(limit = 50): Promise<TapLogEntry[]> {
-  if (hasKv && vercelKv) {
-    const initialEnd = Math.min(TAP_LOG_MAX - 1, Math.max(limit * 5 - 1, 299));
-    let isFullScan = initialEnd >= TAP_LOG_MAX - 1;
+  if (hasKv && vercelKv && rawVercelKv) {
+    const activeCodesList = await vercelKv.smembers<string[]>(INDEX_KEY);
+    if (!activeCodesList || activeCodesList.length === 0) return [];
 
-    const [activeCodesList, initialRaw] = await Promise.all([
-      vercelKv.smembers<string[]>(INDEX_KEY),
-      vercelKv.lrange<string>(TAP_LOG_KEY, 0, initialEnd),
-    ]);
+    const activeCodes = new Set(activeCodesList);
+    const resetKeys = activeCodesList.map((c) => TAP_RESET_PREFIX + c);
+    const resetRaw = await vercelKv
+      .mget<(number | string | null)[]>(...resetKeys)
+      .catch(() => []);
 
-    const activeCodes = new Set(activeCodesList ?? []);
-    let raw = initialRaw;
-    if (!raw || raw.length === 0) return [];
-
-    const parseRawLogs = (items: unknown[]) => {
-      let hasOrphan = false;
-      let hasMalformed = false;
-      const validLogs: TapLogEntry[] = [];
-
-      for (const item of items) {
-        let entry: TapLogEntry | null = null;
-        if (typeof item === "string") {
-          try { entry = JSON.parse(item) as TapLogEntry; } catch { entry = null; }
-        } else {
-          entry = item as unknown as TapLogEntry;
+    const resetMap = new Map<string, number>();
+    if (Array.isArray(resetRaw)) {
+      activeCodesList.forEach((code, idx) => {
+        const val = Number(resetRaw[idx]);
+        if (Number.isFinite(val) && val > 0) {
+          resetMap.set(code, val);
         }
-
-        if (entry && entry.code) {
-          if (activeCodes.has(entry.code)) {
-            validLogs.push(entry);
-          } else {
-            hasOrphan = true;
-          }
-        } else {
-          hasMalformed = true;
-        }
-      }
-      return { validLogs, hasOrphan, hasMalformed };
-    };
-
-    let parsed = parseRawLogs(raw);
-
-    if (!isFullScan && parsed.validLogs.length < limit && raw.length >= initialEnd + 1) {
-      raw = await vercelKv.lrange<string>(TAP_LOG_KEY, 0, TAP_LOG_MAX - 1);
-      isFullScan = true;
-      parsed = parseRawLogs(raw ?? []);
-    }
-
-    const { validLogs, hasOrphan, hasMalformed } = parsed;
-
-    let isOutOfOrder = false;
-    for (let i = 0; i < validLogs.length - 1; i++) {
-      if (new Date(validLogs[i].tappedAt).getTime() < new Date(validLogs[i + 1].tappedAt).getTime()) {
-        isOutOfOrder = true;
-        break;
-      }
-    }
-
-    validLogs.sort((a, b) => new Date(b.tappedAt).getTime() - new Date(a.tappedAt).getTime());
-
-    if (isFullScan && (hasOrphan || isOutOfOrder || hasMalformed)) {
-      await replaceTapLogList(validLogs, "heal").catch((err) => {
-        console.error("Gagal auto-heal urutan tap_log di KV:", err);
       });
     }
 
+    const filterValidEntries = (items: unknown[]) => {
+      const validLogs: TapLogEntry[] = [];
+      for (const item of items) {
+        const entry = parseTapEntry(item);
+        if (!entry || !activeCodes.has(entry.code)) continue;
+        const cutoff = resetMap.get(entry.code);
+        if (cutoff) {
+          const ts = new Date(entry.tappedAt).getTime();
+          if (Number.isFinite(ts) && ts <= cutoff) continue;
+        }
+        validLogs.push(entry);
+      }
+      return validLogs;
+    };
+
+    let validLogs: TapLogEntry[];
+    if (limit <= 200) {
+      const initialCount = Math.max(limit * 4, 500);
+      const quickSlice = await rawVercelKv.lrange<string>(TAP_LOG_KEY, 0, initialCount - 1);
+      if (!quickSlice || quickSlice.length === 0) return [];
+      validLogs = filterValidEntries(quickSlice);
+      if (validLogs.length < limit && quickSlice.length >= initialCount) {
+        const allRaw = await readRawTapLogChunks(TAP_LOG_MAX);
+        validLogs = filterValidEntries(allRaw);
+      }
+    } else {
+      const maxRead = limit >= TAP_LOG_MAX ? TAP_LOG_MAX : Math.min(limit + 500, TAP_LOG_MAX);
+      const rawItems = await readRawTapLogChunks(maxRead);
+      if (rawItems.length === 0) return [];
+      validLogs = filterValidEntries(rawItems);
+    }
+
+    validLogs.sort((a, b) => new Date(b.tappedAt).getTime() - new Date(a.tappedAt).getTime());
     return validLogs.slice(0, limit);
   }
 
   const activeCodes = new Set(memoryStore.keys());
   const valid = tapLogStore
-    .filter((e) => activeCodes.has(e.code))
+    .filter((e) => {
+      if (!activeCodes.has(e.code)) return false;
+      const cutoff = tapResetStore.get(e.code);
+      if (cutoff) {
+        const ts = new Date(e.tappedAt).getTime();
+        if (Number.isFinite(ts) && ts <= cutoff) return false;
+      }
+      return true;
+    })
     .sort((a, b) => new Date(b.tappedAt).getTime() - new Date(a.tappedAt).getTime());
   return valid.slice(0, limit);
 }

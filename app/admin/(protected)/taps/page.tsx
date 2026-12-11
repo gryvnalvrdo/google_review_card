@@ -43,7 +43,9 @@ export default function TapsPage() {
   const [selectedMonth, setSelectedMonth] = useState("");
   const [tapDisplayLimit, setTapDisplayLimit] = useState(10);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [, setClockTick] = useState(0);
   const datePickerRef = useRef<HTMLInputElement>(null);
+  const isFetchingRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -81,6 +83,8 @@ export default function TapsPage() {
   }, []);
 
   const fetchData = useCallback(async (isBackground = false) => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     if (!isBackground) setLoading(true);
     else setIsUpdating(true);
 
@@ -111,6 +115,7 @@ export default function TapsPage() {
         setCards(cardData.cards ?? []);
       }
     } finally {
+      isFetchingRef.current = false;
       setLoading(false);
       setIsUpdating(false);
     }
@@ -118,10 +123,28 @@ export default function TapsPage() {
 
   useEffect(() => {
     fetchData(false);
+
+    const handleSync = () => fetchData(true);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") handleSync();
+    };
+
+    window.addEventListener("focus", handleSync);
+    document.addEventListener("visibilitychange", handleVisibility);
+
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") fetchData(true);
-    }, 60000);
-    return () => clearInterval(interval);
+    }, 15000);
+    const clockInterval = setInterval(() => {
+      if (document.visibilityState === "visible") setClockTick((t) => t + 1);
+    }, 30000);
+
+    return () => {
+      clearInterval(interval);
+      clearInterval(clockInterval);
+      window.removeEventListener("focus", handleSync);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [fetchData]);
 
   useEffect(() => {
@@ -175,8 +198,8 @@ export default function TapsPage() {
   }, [validLogs, search, cardTypeMap]);
 
   const todayCount = useMemo(() => {
-    const todayStr = new Date().toDateString();
-    return storeFilteredLogs.filter((l) => new Date(l.tappedAt).toDateString() === todayStr).length;
+    const todayYmd = toDateInputValue(new Date());
+    return storeFilteredLogs.filter((l) => toDateInputValue(new Date(l.tappedAt)) === todayYmd).length;
   }, [storeFilteredLogs]);
 
   const thisWeekCount = useMemo(() => {

@@ -6,6 +6,7 @@ import { InstagramIcon } from "../../../components/BrandIcons";
 import {
   formatDateShortIndo,
   formatFullDateTime,
+  getLocalTimeZoneLabel,
   getStoreInitials,
   timeAgo,
 } from "../../../../../lib/format";
@@ -68,7 +69,12 @@ export default function TapFeedTab({
   const peakHourIdx = maxHour > 0 ? counts.indexOf(maxHour) : -1;
   const peakHourLabel =
     peakHourIdx >= 0
-      ? `${String(peakHourIdx).padStart(2, "0")}.00 s/d ${String((peakHourIdx + 1) % 24).padStart(2, "0")}.00 WIB`
+      ? [
+          `${String(peakHourIdx).padStart(2, "0")}.00 s/d ${String((peakHourIdx + 1) % 24).padStart(2, "0")}.00`,
+          getLocalTimeZoneLabel(),
+        ]
+          .filter(Boolean)
+          .join(" ")
       : null;
 
   const q = search.trim().toLowerCase();

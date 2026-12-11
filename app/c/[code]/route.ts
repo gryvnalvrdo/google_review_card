@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCard, incrementTapCount, addTapLog } from "../../../lib/kv";
+import { waitUntil } from "@vercel/functions";
+import { getCard, recordTap } from "../../../lib/kv";
 import { isAdminLoggedIn } from "../../../lib/auth";
 import { isAllowedReviewUrl, isInstagramUrl, getInstagramDeepLinks } from "../../../lib/redirect";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const NOT_ACTIVE_HTML = `<!doctype html>
 <html lang="id">
@@ -159,9 +163,12 @@ function isLikelyPrefetchOrBot(req: NextRequest): boolean {
   if (purpose.includes("prefetch") || purpose.includes("preview") || purpose.includes("prerender")) {
     return true;
   }
-  const ua = req.headers.get("user-agent") || "";
-  if (!ua) return true;
-  return /WhatsApp|TelegramBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|HeadlessChrome|curl\/|Wget\/|python-requests/i.test(
+  const ua = (req.headers.get("user-agent") || "").trim();
+  if (!ua) {
+    const accept = (req.headers.get("accept") || "").toLowerCase();
+    return !accept.includes("text/html");
+  }
+  return /^WhatsApp\/|TelegramBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|HeadlessChrome|curl\/|Wget\/|python-requests/i.test(
     ua
   );
 }
@@ -381,16 +388,17 @@ export async function GET(
   const skipTracking = isPreview || isLikelyPrefetchOrBot(req);
 
   if (!skipTracking) {
+    const trackPromise = recordTap({
+      code: card.code || code,
+      storeName: card.storeName,
+      tappedAt: new Date().toISOString(),
+    }).catch((err) => {
+      console.error("Failed to record tap for code=" + (card.code || code), err);
+    });
+    waitUntil(trackPromise);
     await Promise.race([
-      Promise.allSettled([
-        incrementTapCount(card.code || code),
-        addTapLog({
-          code: card.code || code,
-          storeName: card.storeName,
-          tappedAt: new Date().toISOString(),
-        }),
-      ]),
-      new Promise((resolve) => setTimeout(resolve, 1500)),
+      trackPromise,
+      new Promise<void>((resolve) => setTimeout(resolve, 1200)),
     ]);
   }
 

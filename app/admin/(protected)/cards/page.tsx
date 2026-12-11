@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import {
@@ -59,6 +59,7 @@ export default function CardsPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const isFetchingRef = useRef(false);
 
   useEffect(() => {
     setBaseUrl(window.location.origin);
@@ -89,6 +90,8 @@ export default function CardsPage() {
   }, []);
 
   const fetchCards = useCallback(async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     try {
       const rand = Math.random().toString(36).slice(2, 8);
       const res = await fetch(`/api/admin/codes?_t=${Date.now()}&_r=${rand}`, {
@@ -99,12 +102,31 @@ export default function CardsPage() {
         setCards(data.cards ?? []);
       }
     } finally {
+      isFetchingRef.current = false;
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     fetchCards();
+
+    const handleSync = () => fetchCards();
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") handleSync();
+    };
+
+    window.addEventListener("focus", handleSync);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") fetchCards();
+    }, 20000);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", handleSync);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [fetchCards]);
 
   async function handleDelete() {
