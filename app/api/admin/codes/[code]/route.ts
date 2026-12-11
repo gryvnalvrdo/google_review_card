@@ -12,7 +12,7 @@ const CODE_PATTERN = /^[a-zA-Z0-9_-]{1,20}$/;
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { code: string } }
+  { params }: { params: Promise<{ code: string }> }
 ) {
   if (!isValidSameOrigin(req)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -21,7 +21,8 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const code = params.code?.trim();
+  const resolvedParams = await params;
+  const code = resolvedParams.code?.trim();
   if (!code || !CODE_PATTERN.test(code) || code.toLowerCase() === "_index") {
     return NextResponse.json({ error: "Kode tidak valid." }, { status: 400 });
   }
@@ -32,7 +33,7 @@ export async function DELETE(
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: { code: string } }
+  { params }: { params: Promise<{ code: string }> }
 ) {
   if (!isValidSameOrigin(req)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -41,7 +42,8 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const code = params.code?.trim();
+  const resolvedParams = await params;
+  const code = resolvedParams.code?.trim();
   if (!code || !CODE_PATTERN.test(code) || code.toLowerCase() === "_index") {
     return NextResponse.json({ error: "Kode tidak valid." }, { status: 400 });
   }

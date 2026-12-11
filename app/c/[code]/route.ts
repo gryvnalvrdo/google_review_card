@@ -327,9 +327,10 @@ function instagramBridgeHtml(
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { code: string } }
+  { params }: { params: Promise<{ code: string }> }
 ) {
-  const rawCode = params?.code || "";
+  const resolvedParams = await params;
+  const rawCode = resolvedParams?.code || "";
   const code = rawCode.trim();
   const wantsPreview = req.nextUrl.searchParams.get("preview") === "1";
 
