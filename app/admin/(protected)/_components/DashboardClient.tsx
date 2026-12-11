@@ -32,8 +32,10 @@ export default function DashboardClient() {
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null);
   const [showMobileSheet, setShowMobileSheet] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [, setClockTick] = useState(0);
   const isFetchingRef = useRef(false);
+  const lastVersionRef = useRef<string | null>(null);
 
   const activeCardMap = useMemo(() => new Map(cards.map((c) => [c.code, c.storeName])), [cards]);
   const activeCodesSet = useMemo(() => new Set(cards.map((c) => c.code)), [cards]);
@@ -68,7 +70,7 @@ export default function DashboardClient() {
     return validTapLogs.filter((l) => new Date(l.tappedAt).getTime() > prevDate.getTime()).length;
   }, [validTapLogs, lastVisitedAt]);
 
-  const loadAll = useCallback(async (isManual = false) => {
+  const loadAll = useCallback(async (isManual = false, forceFull = false) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     if (isManual) setRefreshing(true);
@@ -81,24 +83,54 @@ export default function DashboardClient() {
     try {
       const ts = Date.now();
       const rand = Math.random().toString(36).slice(2, 7);
+
+      if (!isManual && !forceFull && lastVersionRef.current) {
+        const probeRes = await fetch(
+          `/api/admin/taps?limit=50&sinceVersion=${encodeURIComponent(lastVersionRef.current)}&_t=${ts}&_r=${rand}`,
+          { cache: "no-store" }
+        );
+        if (probeRes.status === 401) {
+          window.location.replace("/admin/login");
+          return;
+        }
+        if (probeRes.ok) {
+          const probeData = await probeRes.json();
+          if (probeData.unchanged === true) {
+            setFetchError(null);
+            return;
+          }
+        }
+      }
+
       const [resCards, resTaps, resStock] = await Promise.all([
         fetch(`/api/admin/codes?_t=${ts}&_r=${rand}`, { cache: "no-store" }),
         fetch(`/api/admin/taps?limit=50&_t=${ts}&_r=${rand}`, { cache: "no-store" }),
         fetch(`/api/admin/stock?_t=${ts}&_r=${rand}`, { cache: "no-store" }),
       ]);
 
-      if (resCards.ok) {
-        const d = await resCards.json();
-        setCards(d.cards ?? []);
+      if (resCards.status === 401 || resTaps.status === 401 || resStock.status === 401) {
+        window.location.replace("/admin/login");
+        return;
       }
-      if (resTaps.ok) {
-        const d = await resTaps.json();
-        setTapLogs(d.logs ?? []);
+
+      if (!resCards.ok || !resTaps.ok) {
+        setFetchError("Gagal memuat pembaruan data dari server. Coba muat ulang.");
+        return;
+      }
+
+      const [dCards, dTaps] = await Promise.all([resCards.json(), resTaps.json()]);
+      setCards(dCards.cards ?? []);
+      setTapLogs(dTaps.logs ?? []);
+      if (dTaps.version) {
+        lastVersionRef.current = dTaps.version;
       }
       if (resStock.ok) {
-        const d = await resStock.json();
-        setStockCodes(d.codes ?? []);
+        const dStock = await resStock.json();
+        setStockCodes(dStock.codes ?? []);
       }
+      setFetchError(null);
+    } catch {
+      setFetchError("Koneksi ke server terputus. Coba muat ulang.");
     } finally {
       isFetchingRef.current = false;
       setLoadingData(false);
@@ -214,6 +246,25 @@ export default function DashboardClient() {
         </h1>
       </div>
 
+      {fetchError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 shadow-card"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+            <span>{fetchError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => loadAll(true, true)}
+            className="rounded-lg border border-rose-500/30 bg-elevated px-3 py-1.5 font-semibold text-ink transition-colors hover:border-strong"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
       {missingCostCount > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-surface px-4 py-3 text-xs shadow-card">
           <div className="flex items-center gap-2.5 text-subtle">
@@ -297,10 +348,10 @@ export default function DashboardClient() {
             initialCode={selectedCode}
             stockCodes={stockCodes}
             onSaved={async () => {
-              await loadAll(false);
+              await loadAll(false, true);
             }}
             onStockChanged={async () => {
-              await loadAll(false);
+              await loadAll(false, true);
             }}
             onCancel={editingCard ? () => setEditingCard(null) : undefined}
             onOpenScanner={() => setShowScanner(true)}
@@ -325,7 +376,7 @@ export default function DashboardClient() {
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => loadAll(true)}
+                  onClick={() => loadAll(true, true)}
                   disabled={refreshing}
                   aria-label="Refresh"
                   title="Refresh"
@@ -497,10 +548,10 @@ export default function DashboardClient() {
               initialCode={selectedCode}
               stockCodes={stockCodes}
               onSaved={async () => {
-                await loadAll(false);
+                await loadAll(false, true);
               }}
               onStockChanged={async () => {
-                await loadAll(false);
+                await loadAll(false, true);
               }}
               onCancel={() => setShowMobileSheet(false)}
               onCloseAfterSave={() => setShowMobileSheet(false)}

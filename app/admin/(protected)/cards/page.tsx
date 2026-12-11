@@ -59,6 +59,7 @@ export default function CardsPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const isFetchingRef = useRef(false);
 
   useEffect(() => {
@@ -97,10 +98,19 @@ export default function CardsPage() {
       const res = await fetch(`/api/admin/codes?_t=${Date.now()}&_r=${rand}`, {
         cache: "no-store",
       });
-      if (res.ok) {
-        const data = await res.json();
-        setCards(data.cards ?? []);
+      if (res.status === 401) {
+        window.location.replace("/admin/login");
+        return;
       }
+      if (!res.ok) {
+        setFetchError("Gagal memuat daftar kartu. Coba muat ulang.");
+        return;
+      }
+      const data = await res.json();
+      setCards(data.cards ?? []);
+      setFetchError(null);
+    } catch {
+      setFetchError("Koneksi ke server terputus. Coba muat ulang.");
     } finally {
       isFetchingRef.current = false;
       setLoading(false);
@@ -349,11 +359,38 @@ export default function CardsPage() {
         onClose={() => setResetTarget(null)}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold tracking-tight text-ink sm:text-xl">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="truncate text-lg font-semibold tracking-tight text-ink sm:text-xl">
           Daftar Kartu Toko
         </h1>
+        <a
+          href="/api/admin/backup"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink shadow-card transition-colors hover:border-strong"
+          title="Unduh cadangan data kartu, stok, dan riwayat tap (JSON)"
+        >
+          <Download className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
+          <span>Backup</span>
+        </a>
       </div>
+
+      {fetchError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 shadow-card"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+            <span>{fetchError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => fetchCards()}
+            className="rounded-lg border border-rose-500/30 bg-elevated px-3 py-1.5 font-semibold text-ink transition-colors hover:border-strong"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-hairline bg-surface p-3.5 shadow-card sm:p-4">

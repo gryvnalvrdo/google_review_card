@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoggedIn } from "../../../../lib/auth";
-import { getTapLogs } from "../../../../lib/kv";
+import { getTapLogs, getTapVersion, TAP_LOG_LIMIT } from "../../../../lib/kv";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+  Pragma: "no-cache",
+  Expires: "0",
+};
 
 export async function GET(req: NextRequest) {
   if (!(await isAdminLoggedIn())) {
@@ -12,17 +18,32 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const rawLimit = Number(searchParams.get("limit") ?? 100);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 25000) : 100;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(Math.floor(rawLimit), TAP_LOG_LIMIT)
+      : 100;
+  const sinceVersion = searchParams.get("sinceVersion")?.trim() || "";
+
+  const version = await getTapVersion();
+  if (sinceVersion && sinceVersion === version) {
+    return NextResponse.json(
+      {
+        unchanged: true,
+        version,
+        maxLogCap: TAP_LOG_LIMIT,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  }
 
   const logs = await getTapLogs(limit);
   return NextResponse.json(
-    { logs },
     {
-      headers: {
-        "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
-        Pragma: "no-cache",
-        Expires: "0",
-      },
-    }
+      unchanged: false,
+      version,
+      maxLogCap: TAP_LOG_LIMIT,
+      logs,
+    },
+    { headers: NO_STORE_HEADERS }
   );
 }

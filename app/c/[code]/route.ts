@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { getCard, recordTap } from "../../../lib/kv";
-import { isAdminLoggedIn } from "../../../lib/auth";
+import { getCard, recordTap, shouldDedupeTap } from "../../../lib/kv";
+import { extractClientIp, isAdminLoggedIn } from "../../../lib/auth";
 import { isAllowedReviewUrl, isInstagramUrl, getInstagramDeepLinks } from "../../../lib/redirect";
 
 export const dynamic = "force-dynamic";
@@ -292,6 +292,15 @@ function instagramBridgeHtml(
     </div>
     <script>
       (function() {
+        try {
+          if (window.history && window.history.replaceState) {
+            var currentUrl = new URL(window.location.href);
+            if (!currentUrl.searchParams.has("preview") && currentUrl.searchParams.get("opened") !== "1") {
+              currentUrl.searchParams.set("opened", "1");
+              window.history.replaceState(null, "", currentUrl.pathname + currentUrl.search);
+            }
+          }
+        } catch (e) {}
         var userAgent = navigator.userAgent || navigator.vendor || window.opera || "";
         var isIOS = /iPad|iPhone|iPod/.test(userAgent) && !window.MSStream;
         var iosUrl = ${safeJsonForScript(deepLinks.iosUrl)};
@@ -385,24 +394,31 @@ export async function GET(
   }
 
   const isPreview = wantsPreview ? await isAdminLoggedIn().catch(() => false) : false;
-  const skipTracking = isPreview || isLikelyPrefetchOrBot(req);
+  const isTargetInstagram = isInstagramUrl(targetUrl);
+  const isReopenedInstagramTab =
+    isTargetInstagram && req.nextUrl.searchParams.get("opened") === "1";
+  const skipTracking = isPreview || isReopenedInstagramTab || isLikelyPrefetchOrBot(req);
 
   if (!skipTracking) {
-    const trackPromise = recordTap({
-      code: card.code || code,
-      storeName: card.storeName,
-      tappedAt: new Date().toISOString(),
-    }).catch((err) => {
-      console.error("Failed to record tap for code=" + (card.code || code), err);
-    });
-    waitUntil(trackPromise);
-    await Promise.race([
-      trackPromise,
-      new Promise<void>((resolve) => setTimeout(resolve, 1200)),
-    ]);
+    const clientIp = extractClientIp(req);
+    const isDuplicate = await shouldDedupeTap(card.code || code, clientIp);
+    if (!isDuplicate) {
+      const trackPromise = recordTap({
+        code: card.code || code,
+        storeName: card.storeName,
+        tappedAt: new Date().toISOString(),
+      }).catch((err) => {
+        console.error("Failed to record tap for code=" + (card.code || code), err);
+      });
+      waitUntil(trackPromise);
+      await Promise.race([
+        trackPromise,
+        new Promise<void>((resolve) => setTimeout(resolve, 1200)),
+      ]);
+    }
   }
 
-  if (isInstagramUrl(targetUrl)) {
+  if (isTargetInstagram) {
     const userAgent = req.headers.get("user-agent") || "";
     const isMobile = /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(userAgent);
 

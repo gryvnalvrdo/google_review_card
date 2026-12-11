@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { createClient } from "@vercel/kv";
 
 export type TapLogEntry = {
@@ -38,12 +39,16 @@ export type CardRecord = {
 const KEY_PREFIX = "card:";
 const TAP_PREFIX = "tap:";
 const TAP_RESET_PREFIX = "tap_reset:";
+const TAP_VERSION_KEY = "tap:_version";
+const TAP_DEDUP_PREFIX = "tap_dedup:";
+const TAP_DEDUP_SECONDS = 15;
 const INDEX_KEY = "card:_index";
 const STOK_INDEX = "stok:_index";
 const STOK_TIMED = "stok:_timed";
 const TAP_LOG_KEY = "tap_log";
 const TAP_LOG_MAX = 25000;
 const RAW_CHUNK_SIZE = 5000;
+export const TAP_LOG_LIMIT = TAP_LOG_MAX;
 
 const kvUrl = process.env.KV_REST_API_URL || process.env.KV_REST_API_URL_KV_REST_API_URL;
 const kvToken = process.env.KV_REST_API_TOKEN || process.env.KV_REST_API_URL_KV_REST_API_TOKEN;
@@ -51,8 +56,10 @@ const kvToken = process.env.KV_REST_API_TOKEN || process.env.KV_REST_API_URL_KV_
 const memoryStore = new Map<string, CardRecord>();
 const tapStore = new Map<string, number>();
 const tapResetStore = new Map<string, number>();
+const tapDedupStore = new Map<string, number>();
 const stokStore = new Map<string, number>();
 const tapLogStore: TapLogEntry[] = [];
+let memoryTapVersion = 1;
 
 const hasKv = Boolean(kvUrl && kvToken);
 const vercelKv = hasKv ? createClient({ url: kvUrl!, token: kvToken! }) : null;
@@ -183,11 +190,47 @@ export async function setCard(record: CardRecord): Promise<void> {
       const pipe = vercelKv!.pipeline();
       pipe.set(KEY_PREFIX + record.code, record);
       pipe.sadd(INDEX_KEY, record.code);
+      pipe.incr(TAP_VERSION_KEY);
       await pipe.exec();
     });
     return;
   }
+  memoryTapVersion += 1;
   memoryStore.set(record.code, record);
+}
+
+export async function getTapVersion(): Promise<string> {
+  if (hasKv && vercelKv) {
+    const v = await vercelKv.get<number | string>(TAP_VERSION_KEY).catch(() => null);
+    return v !== null && v !== undefined ? String(v) : "0";
+  }
+  return String(memoryTapVersion);
+}
+
+export async function shouldDedupeTap(code: string, clientIp: string): Promise<boolean> {
+  if (!clientIp || clientIp === "unknown") return false;
+  const ipHash = crypto.createHash("sha256").update(clientIp).digest("hex").slice(0, 16);
+  const dedupKey = `${TAP_DEDUP_PREFIX}${code}:${ipHash}`;
+
+  if (hasKv && vercelKv) {
+    try {
+      const res = await vercelKv.set(dedupKey, "1", { nx: true, ex: TAP_DEDUP_SECONDS });
+      return res === null;
+    } catch {
+      return false;
+    }
+  }
+
+  const now = Date.now();
+  if (tapDedupStore.size > 500) {
+    for (const [k, exp] of tapDedupStore.entries()) {
+      if (exp <= now) tapDedupStore.delete(k);
+    }
+  }
+  const existing = tapDedupStore.get(dedupKey);
+  if (existing && existing > now) return true;
+  tapDedupStore.set(dedupKey, now + TAP_DEDUP_SECONDS * 1000);
+  return false;
 }
 
 export async function recordTap(entry: TapLogEntry): Promise<void> {
@@ -197,11 +240,13 @@ export async function recordTap(entry: TapLogEntry): Promise<void> {
       pipe.incr(TAP_PREFIX + entry.code);
       pipe.lpush(TAP_LOG_KEY, JSON.stringify(entry));
       pipe.ltrim(TAP_LOG_KEY, 0, TAP_LOG_MAX - 1);
+      pipe.incr(TAP_VERSION_KEY);
       await pipe.exec();
     }, 3, 250);
     return;
   }
 
+  memoryTapVersion += 1;
   tapStore.set(entry.code, (tapStore.get(entry.code) ?? 0) + 1);
   tapLogStore.unshift(entry);
   if (tapLogStore.length > TAP_LOG_MAX) {
@@ -216,6 +261,7 @@ export async function resetCardTaps(code: string): Promise<void> {
       const pipe = vercelKv!.pipeline();
       pipe.del(TAP_PREFIX + code);
       pipe.set(TAP_RESET_PREFIX + code, resetTs);
+      pipe.incr(TAP_VERSION_KEY);
       await pipe.exec();
     });
 
@@ -248,6 +294,7 @@ export async function resetCardTaps(code: string): Promise<void> {
     return;
   }
 
+  memoryTapVersion += 1;
   tapStore.delete(code);
   tapResetStore.set(code, resetTs);
   for (let i = tapLogStore.length - 1; i >= 0; i--) {
@@ -266,19 +313,27 @@ export async function deleteCard(code: string): Promise<void> {
       pipe.del(KEY_PREFIX + code);
       pipe.del(TAP_RESET_PREFIX + code);
       pipe.srem(INDEX_KEY, code);
+      pipe.incr(TAP_VERSION_KEY);
       await pipe.exec();
     });
     return;
   }
+  memoryTapVersion += 1;
   memoryStore.delete(code);
   tapResetStore.delete(code);
 }
 
 export async function incrementTapCount(code: string): Promise<void> {
   if (hasKv && vercelKv) {
-    await retryOrThrow(() => vercelKv!.incr(TAP_PREFIX + code));
+    await retryOrThrow(async () => {
+      const pipe = vercelKv!.pipeline();
+      pipe.incr(TAP_PREFIX + code);
+      pipe.incr(TAP_VERSION_KEY);
+      await pipe.exec();
+    });
     return;
   }
+  memoryTapVersion += 1;
   tapStore.set(code, (tapStore.get(code) ?? 0) + 1);
 }
 
@@ -288,10 +343,12 @@ export async function addTapLog(entry: TapLogEntry): Promise<void> {
       const pipe = vercelKv!.pipeline();
       pipe.lpush(TAP_LOG_KEY, JSON.stringify(entry));
       pipe.ltrim(TAP_LOG_KEY, 0, TAP_LOG_MAX - 1);
+      pipe.incr(TAP_VERSION_KEY);
       await pipe.exec();
     });
     return;
   }
+  memoryTapVersion += 1;
   tapLogStore.unshift(entry);
   if (tapLogStore.length > TAP_LOG_MAX) tapLogStore.splice(TAP_LOG_MAX);
 }

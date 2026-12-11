@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowUp,
   BarChart3,
   Calendar,
+  Info,
   ListOrdered,
   Moon,
   RefreshCw,
@@ -44,8 +46,11 @@ export default function TapsPage() {
   const [tapDisplayLimit, setTapDisplayLimit] = useState(10);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [, setClockTick] = useState(0);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [maxLogCap, setMaxLogCap] = useState(25000);
   const datePickerRef = useRef<HTMLInputElement>(null);
   const isFetchingRef = useRef(false);
+  const lastVersionRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -82,7 +87,7 @@ export default function TapsPage() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  const fetchData = useCallback(async (isBackground = false) => {
+  const fetchData = useCallback(async (isBackground = false, forceFull = false) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     if (!isBackground) setLoading(true);
@@ -91,29 +96,60 @@ export default function TapsPage() {
     try {
       const ts = Date.now();
       const rand = Math.random().toString(36).slice(2, 7);
-      const [tapRes, cardRes] = await Promise.all([
-        fetch(`/api/admin/taps?limit=25000&_t=${ts}&_r=${rand}`, { cache: "no-store" }),
-        fetch(`/api/admin/codes?_t=${ts}&_r=${rand}`, { cache: "no-store" }),
-      ]);
+      const useSinceVersion = isBackground && !forceFull && Boolean(lastVersionRef.current);
+      const sinceQuery = useSinceVersion
+        ? `&sinceVersion=${encodeURIComponent(lastVersionRef.current!)}`
+        : "";
+      const tapRes = await fetch(`/api/admin/taps?limit=25000${sinceQuery}&_t=${ts}&_r=${rand}`, {
+        cache: "no-store",
+      });
 
-      if (tapRes.ok) {
-        const tapData = await tapRes.json();
-        const incoming: TapLogEntry[] = (tapData.logs ?? []).sort(
-          (a: TapLogEntry, b: TapLogEntry) =>
-            new Date(b.tappedAt).getTime() - new Date(a.tappedAt).getTime()
-        );
-        setLogs(incoming);
-        try {
-          const nowIso = new Date().toISOString();
-          localStorage.setItem("admin_taps_last_seen", nowIso);
-          localStorage.setItem("admin_dashboard_last_visited", nowIso);
-        } catch {}
+      if (tapRes.status === 401) {
+        window.location.replace("/admin/login");
+        return;
+      }
+      if (!tapRes.ok) {
+        setFetchError("Gagal memuat data analitik. Periksa koneksi atau coba sinkronkan ulang.");
+        return;
       }
 
-      if (cardRes.ok) {
-        const cardData = await cardRes.json();
-        setCards(cardData.cards ?? []);
+      const tapData = await tapRes.json();
+      if (typeof tapData.maxLogCap === "number") {
+        setMaxLogCap(tapData.maxLogCap);
       }
+
+      if (tapData.unchanged === true) {
+        setFetchError(null);
+        return;
+      }
+
+      const cardRes = await fetch(`/api/admin/codes?_t=${ts}&_r=${rand}`, { cache: "no-store" });
+      if (cardRes.status === 401) {
+        window.location.replace("/admin/login");
+        return;
+      }
+      if (!cardRes.ok) {
+        setFetchError("Gagal memuat daftar kartu. Coba sinkronkan ulang.");
+        return;
+      }
+
+      lastVersionRef.current = tapData.version ?? null;
+      const incoming: TapLogEntry[] = (tapData.logs ?? []).sort(
+        (a: TapLogEntry, b: TapLogEntry) =>
+          new Date(b.tappedAt).getTime() - new Date(a.tappedAt).getTime()
+      );
+      setLogs(incoming);
+      try {
+        const nowIso = new Date().toISOString();
+        localStorage.setItem("admin_taps_last_seen", nowIso);
+        localStorage.setItem("admin_dashboard_last_visited", nowIso);
+      } catch {}
+
+      const cardData = await cardRes.json();
+      setCards(cardData.cards ?? []);
+      setFetchError(null);
+    } catch {
+      setFetchError("Koneksi ke server terputus. Coba sinkronkan ulang.");
     } finally {
       isFetchingRef.current = false;
       setLoading(false);
@@ -610,7 +646,7 @@ export default function TapsPage() {
           </h1>
           <button
             type="button"
-            onClick={() => fetchData(true)}
+            onClick={() => fetchData(true, true)}
             disabled={isUpdating}
             aria-label="Sinkronkan"
             title="Sinkronkan"
@@ -709,6 +745,34 @@ export default function TapsPage() {
           );
         })}
       </div>
+
+      {fetchError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 shadow-card"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+            <span>{fetchError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => fetchData(true, true)}
+            className="rounded-lg border border-rose-500/30 bg-elevated px-3 py-1.5 font-semibold text-ink transition-colors hover:border-strong"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
+      {!fetchError && logs.length >= maxLogCap && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-hairline bg-surface px-4 py-3 text-xs text-subtle shadow-card">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" aria-hidden="true" />
+          <span>
+            Riwayat detail menyimpan {maxLogCap.toLocaleString("id-ID")} tap terbaru; total tap seumur hidup per kartu tetap tercatat utuh di Daftar Kartu.
+          </span>
+        </div>
+      )}
 
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
