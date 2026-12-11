@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import { createClient } from "@vercel/kv";
 
 export type TapLogEntry = {
@@ -40,8 +39,6 @@ const KEY_PREFIX = "card:";
 const TAP_PREFIX = "tap:";
 const TAP_RESET_PREFIX = "tap_reset:";
 const TAP_VERSION_KEY = "tap:_version";
-const TAP_DEDUP_PREFIX = "tap_dedup:";
-const TAP_DEDUP_SECONDS = 15;
 const INDEX_KEY = "card:_index";
 const STOK_INDEX = "stok:_index";
 const STOK_TIMED = "stok:_timed";
@@ -61,7 +58,6 @@ const kvToken = process.env.KV_REST_API_TOKEN || process.env.KV_REST_API_URL_KV_
 const memoryStore = new Map<string, CardRecord>();
 const tapStore = new Map<string, number>();
 const tapResetStore = new Map<string, number>();
-const tapDedupStore = new Map<string, number>();
 const stokStore = new Map<string, number>();
 const tapLogStore: TapLogEntry[] = [];
 let memoryTapVersion = 1;
@@ -210,32 +206,6 @@ export async function getTapVersion(): Promise<string> {
     return v !== null && v !== undefined ? String(v) : "0";
   }
   return String(memoryTapVersion);
-}
-
-export async function shouldDedupeTap(code: string, clientIp: string): Promise<boolean> {
-  if (!clientIp || clientIp === "unknown") return false;
-  const ipHash = crypto.createHash("sha256").update(clientIp).digest("hex").slice(0, 16);
-  const dedupKey = `${TAP_DEDUP_PREFIX}${code}:${ipHash}`;
-
-  if (hasKv && vercelKv) {
-    try {
-      const res = await vercelKv.set(dedupKey, "1", { nx: true, ex: TAP_DEDUP_SECONDS });
-      return res === null;
-    } catch {
-      return false;
-    }
-  }
-
-  const now = Date.now();
-  if (tapDedupStore.size > 500) {
-    for (const [k, exp] of tapDedupStore.entries()) {
-      if (exp <= now) tapDedupStore.delete(k);
-    }
-  }
-  const existing = tapDedupStore.get(dedupKey);
-  if (existing && existing > now) return true;
-  tapDedupStore.set(dedupKey, now + TAP_DEDUP_SECONDS * 1000);
-  return false;
 }
 
 export async function recordTap(entry: TapLogEntry): Promise<void> {
