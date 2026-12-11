@@ -49,6 +49,11 @@ const TAP_LOG_KEY = "tap_log";
 const TAP_LOG_MAX = 25000;
 const RAW_CHUNK_SIZE = 5000;
 export const TAP_LOG_LIMIT = TAP_LOG_MAX;
+const RESERVED_CARD_CODES = new Set(["_index", "_version", "_timed"]);
+
+export function isReservedCardCode(code: string): boolean {
+  return RESERVED_CARD_CODES.has((code || "").trim().toLowerCase());
+}
 
 const kvUrl = process.env.KV_REST_API_URL || process.env.KV_REST_API_URL_KV_REST_API_URL;
 const kvToken = process.env.KV_REST_API_TOKEN || process.env.KV_REST_API_URL_KV_REST_API_TOKEN;

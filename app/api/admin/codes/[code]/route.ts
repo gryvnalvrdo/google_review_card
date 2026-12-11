@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoggedIn, isValidSameOrigin } from "../../../../../lib/auth";
-import { deleteCard, resetCardTaps } from "../../../../../lib/kv";
+import { deleteCard, isReservedCardCode, resetCardTaps } from "../../../../../lib/kv";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -23,7 +23,7 @@ export async function DELETE(
 
   const resolvedParams = await params;
   const code = resolvedParams.code?.trim();
-  if (!code || !CODE_PATTERN.test(code) || code.toLowerCase() === "_index") {
+  if (!code || !CODE_PATTERN.test(code) || isReservedCardCode(code)) {
     return NextResponse.json({ error: "Kode tidak valid." }, { status: 400 });
   }
 
@@ -44,7 +44,7 @@ export async function POST(
 
   const resolvedParams = await params;
   const code = resolvedParams.code?.trim();
-  if (!code || !CODE_PATTERN.test(code) || code.toLowerCase() === "_index") {
+  if (!code || !CODE_PATTERN.test(code) || isReservedCardCode(code)) {
     return NextResponse.json({ error: "Kode tidak valid." }, { status: 400 });
   }
 

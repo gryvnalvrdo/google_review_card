@@ -3,7 +3,7 @@
 Dokumen ini adalah aturan kerja wajib bagi seluruh AI agent dan developer yang memodifikasi repositori `google_review_card`.
 
 ## 1. Gambaran Sistem & Stack
-- **Framework**: Next.js 14 (App Router), React 18, TypeScript strict.
+- **Framework**: Next.js 16 (App Router), React 19, TypeScript strict.
 - **Styling**: Tailwind CSS + token tema di `app/styles/tokens.css` (jangan kembalikan CSS monolit di `globals.css`).
 - **Ikonografi**: `lucide-react` secara eksklusif.
 - **Database**: Vercel KV / Upstash Redis (`lib/kv.ts`) dengan fallback in-memory untuk pengembangan lokal.

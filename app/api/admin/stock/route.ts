@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoggedIn, isValidSameOrigin } from "../../../../lib/auth";
-import { addStokCodes, clearStok, listCards, listStokCodes, removeStokCode } from "../../../../lib/kv";
+import { addStokCodes, clearStok, isReservedCardCode, listCards, listStokCodes, removeStokCode } from "../../../../lib/kv";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
       codes
         .filter((c): c is string => typeof c === "string")
         .map((c) => c.trim())
-        .filter((c) => CODE_PATTERN.test(c) && c.toLowerCase() !== "_index" && !activeSet.has(c.toLowerCase()))
+        .filter((c) => CODE_PATTERN.test(c) && !isReservedCardCode(c) && !activeSet.has(c.toLowerCase()))
     )
   );
 

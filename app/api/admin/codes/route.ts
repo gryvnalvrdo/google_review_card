@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoggedIn, isValidSameOrigin } from "../../../../lib/auth";
-import { getCard, setCard, listCards, removeStokCode, resetCardTaps } from "../../../../lib/kv";
+import { getCard, setCard, listCards, removeStokCode, resetCardTaps, isReservedCardCode } from "../../../../lib/kv";
 import { isAllowedReviewUrl } from "../../../../lib/redirect";
 
 export const dynamic = "force-dynamic";
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (code.length > MAX_CODE_LEN || !CODE_PATTERN.test(code) || code.toLowerCase() === "_index") {
+  if (code.length > MAX_CODE_LEN || !CODE_PATTERN.test(code) || isReservedCardCode(code)) {
     return NextResponse.json(
       { error: `Format kode hanya boleh huruf, angka, '-' atau '_' (3 s/d ${MAX_CODE_LEN} karakter).` },
       { status: 400 }

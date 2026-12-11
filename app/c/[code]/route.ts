@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { getCard, recordTap, shouldDedupeTap } from "../../../lib/kv";
+import { getCard, isReservedCardCode, recordTap, shouldDedupeTap } from "../../../lib/kv";
 import { extractClientIp, isAdminLoggedIn } from "../../../lib/auth";
 import { isAllowedReviewUrl, isInstagramUrl, getInstagramDeepLinks } from "../../../lib/redirect";
 
@@ -334,7 +334,7 @@ export async function GET(
   const code = rawCode.trim();
   const wantsPreview = req.nextUrl.searchParams.get("preview") === "1";
 
-  if (!/^[a-zA-Z0-9_-]{1,20}$/.test(code) || code.toLowerCase() === "_index") {
+  if (!/^[a-zA-Z0-9_-]{1,20}$/.test(code) || isReservedCardCode(code)) {
     return new NextResponse(NOT_ACTIVE_HTML, {
       status: 200,
       headers: {
