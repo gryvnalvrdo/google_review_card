@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -16,26 +17,42 @@ import type { CardRecord, TapLogEntry } from "../../../../lib/types";
 import { formatRupiah, getStoreInitials, timeAgo } from "../../../../lib/format";
 import { getPublicGoogleReviewUrl, isInstagramUrl } from "../../../../lib/redirect";
 import CardForm from "../../components/CardForm";
-import QRScanner from "../../components/QRScanner";
+
+const QRScanner = dynamic(() => import("../../components/QRScanner"), { ssr: false });
 
 const LS_KEY = "admin_dashboard_last_visited";
 
-export default function DashboardClient() {
-  const [cards, setCards] = useState<CardRecord[]>([]);
-  const [tapLogs, setTapLogs] = useState<TapLogEntry[]>([]);
-  const [stockCodes, setStockCodes] = useState<string[]>([]);
+interface DashboardClientProps {
+  initialCards?: CardRecord[];
+  initialTapLogs?: TapLogEntry[];
+  initialStockCodes?: string[];
+  initialTapVersion?: string | null;
+  initialFetchError?: string | null;
+}
+
+export default function DashboardClient({
+  initialCards,
+  initialTapLogs,
+  initialStockCodes,
+  initialTapVersion = null,
+  initialFetchError = null,
+}: DashboardClientProps) {
+  const hasInitialData = initialCards !== undefined;
+  const [cards, setCards] = useState<CardRecord[]>(initialCards ?? []);
+  const [tapLogs, setTapLogs] = useState<TapLogEntry[]>(initialTapLogs ?? []);
+  const [stockCodes, setStockCodes] = useState<string[]>(initialStockCodes ?? []);
   const [lastVisitedAt, setLastVisitedAt] = useState<string | null>(null);
-  const [loadingData, setLoadingData] = useState(true);
+  const [loadingData, setLoadingData] = useState(!hasInitialData);
   const [refreshing, setRefreshing] = useState(false);
 
   const [selectedCode, setSelectedCode] = useState("");
   const [editingCard, setEditingCard] = useState<CardRecord | null>(null);
   const [showMobileSheet, setShowMobileSheet] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(initialFetchError);
   const [, setClockTick] = useState(0);
   const isFetchingRef = useRef(false);
-  const lastVersionRef = useRef<string | null>(null);
+  const lastVersionRef = useRef<string | null>(initialTapVersion);
 
   const activeCardMap = useMemo(() => new Map(cards.map((c) => [c.code, c.storeName])), [cards]);
   const activeCodesSet = useMemo(() => new Set(cards.map((c) => c.code)), [cards]);
@@ -139,7 +156,16 @@ export default function DashboardClient() {
   }, []);
 
   useEffect(() => {
-    loadAll(false);
+    try {
+      const prevVisit =
+        localStorage.getItem("admin_taps_last_seen") || localStorage.getItem(LS_KEY);
+      setLastVisitedAt(prevVisit);
+    } catch {}
+    setClockTick((t) => t + 1);
+
+    if (!hasInitialData) {
+      loadAll(false);
+    }
 
     const handleSync = () => loadAll(false);
     const handleVisibility = () => {
@@ -171,7 +197,7 @@ export default function DashboardClient() {
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [loadAll]);
+  }, [hasInitialData, loadAll]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -466,7 +492,7 @@ export default function DashboardClient() {
                             <span className="shrink-0 rounded border border-hairline bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-indigo-300">
                               {log.code}
                             </span>
-                            <span className="whitespace-nowrap tabular-nums">
+                            <span className="whitespace-nowrap tabular-nums" suppressHydrationWarning>
                               {ld.toLocaleString("id-ID", {
                                 day: "numeric",
                                 month: "short",
@@ -480,7 +506,10 @@ export default function DashboardClient() {
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pl-12 sm:shrink-0 sm:justify-end sm:pl-0">
-                        <span className="whitespace-nowrap rounded-full border border-emerald-500/20 bg-emerald-500/[0.08] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-emerald-300">
+                        <span
+                          className="whitespace-nowrap rounded-full border border-emerald-500/20 bg-emerald-500/[0.08] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-emerald-300"
+                          suppressHydrationWarning
+                        >
                           {timeAgo(log.tappedAt)}
                         </span>
                         {reviewUrl && (

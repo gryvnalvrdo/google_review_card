@@ -61,6 +61,7 @@ const tapResetStore = new Map<string, number>();
 const stokStore = new Map<string, number>();
 const tapLogStore: TapLogEntry[] = [];
 let memoryTapVersion = 1;
+let legacyStokSynced = false;
 
 const hasKv = Boolean(kvUrl && kvToken);
 const vercelKv = hasKv ? createClient({ url: kvUrl!, token: kvToken! }) : null;
@@ -378,10 +379,11 @@ export async function listCards(): Promise<(CardRecord & { tapCount: number })[]
 }
 
 async function syncLegacyKvStok(): Promise<void> {
-  if (!hasKv || !vercelKv) return;
+  if (!hasKv || !vercelKv || legacyStokSynced) return;
 
-  const legacyMembers = await vercelKv.smembers<string[]>(STOK_INDEX).catch(() => []);
-  if (legacyMembers && legacyMembers.length > 0) {
+  const legacyMembers = await vercelKv.smembers<string[]>(STOK_INDEX).catch(() => null);
+  if (legacyMembers === null) return;
+  if (legacyMembers.length > 0) {
     const existingTimed = await vercelKv.zrange<string[]>(STOK_TIMED, 0, -1).catch(() => []);
     const timedSet = new Set(existingTimed ?? []);
     const now = Date.now();
@@ -397,6 +399,7 @@ async function syncLegacyKvStok(): Promise<void> {
     }
     await vercelKv.del(STOK_INDEX).catch(() => {});
   }
+  legacyStokSynced = true;
 }
 
 export async function addStokCodes(codes: string[]): Promise<void> {
@@ -428,7 +431,21 @@ export async function removeStokCode(code: string): Promise<void> {
 
 export async function listStokCodes(): Promise<string[]> {
   if (hasKv && vercelKv) {
-    await syncLegacyKvStok();
+    if (!legacyStokSynced) {
+      const [legacyMembers, timedMembers] = await Promise.all([
+        vercelKv.smembers<string[]>(STOK_INDEX).catch(() => null),
+        vercelKv.zrange<string[]>(STOK_TIMED, 0, -1),
+      ]);
+      if (legacyMembers && legacyMembers.length > 0) {
+        await syncLegacyKvStok();
+        const refreshed = await vercelKv.zrange<string[]>(STOK_TIMED, 0, -1);
+        return refreshed ?? [];
+      }
+      if (legacyMembers !== null) {
+        legacyStokSynced = true;
+      }
+      return timedMembers ?? [];
+    }
     const members = await vercelKv.zrange<string[]>(STOK_TIMED, 0, -1);
     return members ?? [];
   }
@@ -454,24 +471,40 @@ export async function getStokCount(): Promise<number> {
 
 export async function getTapLogs(limit = 50): Promise<TapLogEntry[]> {
   if (hasKv && vercelKv && rawVercelKv) {
-    const activeCodesList = await vercelKv.smembers<string[]>(INDEX_KEY);
-    if (!activeCodesList || activeCodesList.length === 0) return [];
-
-    const activeCodes = new Set(activeCodesList);
-    const resetKeys = activeCodesList.map((c) => TAP_RESET_PREFIX + c);
-    const resetRaw = await vercelKv
-      .mget<(number | string | null)[]>(...resetKeys)
-      .catch(() => []);
-
-    const resetMap = new Map<string, number>();
-    if (Array.isArray(resetRaw)) {
-      activeCodesList.forEach((code, idx) => {
-        const val = Number(resetRaw[idx]);
-        if (Number.isFinite(val) && val > 0) {
-          resetMap.set(code, val);
+    const activeMetaPromise = vercelKv
+      .smembers<string[]>(INDEX_KEY)
+      .then(async (activeCodesList) => {
+        if (!activeCodesList || activeCodesList.length === 0) {
+          return { activeCodes: new Set<string>(), resetMap: new Map<string, number>() };
         }
+        const resetKeys = activeCodesList.map((c) => TAP_RESET_PREFIX + c);
+        const resetRaw = await vercelKv!
+          .mget<(number | string | null)[]>(...resetKeys)
+          .catch(() => []);
+        const resetMap = new Map<string, number>();
+        if (Array.isArray(resetRaw)) {
+          activeCodesList.forEach((code, idx) => {
+            const val = Number(resetRaw[idx]);
+            if (Number.isFinite(val) && val > 0) {
+              resetMap.set(code, val);
+            }
+          });
+        }
+        return { activeCodes: new Set(activeCodesList), resetMap };
       });
-    }
+
+    const initialCount = limit <= 200 ? Math.max(limit * 4, 500) : 0;
+    const rawInitialPromise =
+      limit <= 200
+        ? rawVercelKv.lrange<string>(TAP_LOG_KEY, 0, initialCount - 1)
+        : readRawTapLogChunks(limit >= TAP_LOG_MAX ? TAP_LOG_MAX : Math.min(limit + 500, TAP_LOG_MAX));
+
+    const [{ activeCodes, resetMap }, rawInitial] = await Promise.all([
+      activeMetaPromise,
+      rawInitialPromise,
+    ]);
+
+    if (activeCodes.size === 0 || !rawInitial || rawInitial.length === 0) return [];
 
     const filterValidEntries = (items: unknown[]) => {
       const validLogs: TapLogEntry[] = [];
@@ -488,21 +521,10 @@ export async function getTapLogs(limit = 50): Promise<TapLogEntry[]> {
       return validLogs;
     };
 
-    let validLogs: TapLogEntry[];
-    if (limit <= 200) {
-      const initialCount = Math.max(limit * 4, 500);
-      const quickSlice = await rawVercelKv.lrange<string>(TAP_LOG_KEY, 0, initialCount - 1);
-      if (!quickSlice || quickSlice.length === 0) return [];
-      validLogs = filterValidEntries(quickSlice);
-      if (validLogs.length < limit && quickSlice.length >= initialCount) {
-        const allRaw = await readRawTapLogChunks(TAP_LOG_MAX);
-        validLogs = filterValidEntries(allRaw);
-      }
-    } else {
-      const maxRead = limit >= TAP_LOG_MAX ? TAP_LOG_MAX : Math.min(limit + 500, TAP_LOG_MAX);
-      const rawItems = await readRawTapLogChunks(maxRead);
-      if (rawItems.length === 0) return [];
-      validLogs = filterValidEntries(rawItems);
+    let validLogs = filterValidEntries(rawInitial);
+    if (limit <= 200 && validLogs.length < limit && rawInitial.length >= initialCount) {
+      const allRaw = await readRawTapLogChunks(TAP_LOG_MAX);
+      validLogs = filterValidEntries(allRaw);
     }
 
     validLogs.sort((a, b) => new Date(b.tappedAt).getTime() - new Date(a.tappedAt).getTime());
