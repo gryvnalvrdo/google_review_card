@@ -25,7 +25,7 @@ export default function BarChart({
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
-    const update = () => setIsMobile(window.innerWidth <= 768);
+    const update = () => setIsMobile(window.innerWidth < 768);
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
@@ -34,16 +34,18 @@ export default function BarChart({
   const maxVal = Math.max(...data.map((d) => d.value), 0);
   const { niceMax, ticks } = getNiceYScale(maxVal);
 
+  const hasSubLabels = data.some((d) => Boolean(d.subLabel));
+  const showXAxisTitle = Boolean(xAxisTitle) && !isMobile;
   const isFewBars = data.length <= 8;
   const W = isMobile ? (isFewBars ? 400 : 520) : 1040;
-  const H = isMobile ? 210 : 250;
   const PAD_L = isMobile ? 28 : 44;
-  const PAD_R = isMobile ? 12 : 24;
+  const PAD_R = isMobile ? 12 : 28;
   const PAD_T = isMobile ? 24 : 30;
-  const PAD_B = 38;
+  const PAD_B = showXAxisTitle ? (hasSubLabels ? 54 : 44) : 38;
+  const chartH = isMobile ? 148 : 182;
+  const H = PAD_T + chartH + PAD_B;
 
   const chartW = W - PAD_L - PAD_R;
-  const chartH = H - PAD_T - PAD_B;
   const y0 = PAD_T + chartH;
 
   const slotW = data.length > 0 ? chartW / data.length : chartW;
@@ -57,13 +59,13 @@ export default function BarChart({
 
   const valFontSize = isMobile ? (isFewBars ? 12 : 9.5) : isFewBars ? 12.5 : 11;
   const xLabelFontSize = isMobile ? (isFewBars ? 10 : 9) : 11;
-  const xSubLabelFontSize = isMobile ? 8 : 9.5;
+  const xSubLabelFontSize = isMobile ? 8 : isFewBars ? 9.5 : 8.5;
 
   return (
     <div className="w-full overflow-x-auto">
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="block h-auto w-full min-w-[320px]"
+        className="block h-auto w-full min-w-[320px] font-sans"
         role="img"
         aria-label="Grafik Batang Aktivitas Tap"
       >
@@ -134,14 +136,14 @@ export default function BarChart({
           stroke="rgba(255,255,255,0.2)"
           strokeWidth={1}
         />
-        {xAxisTitle && !isMobile && (
+        {showXAxisTitle && (
           <text
-            x={W - PAD_R}
-            y={y0 + 16}
+            x={PAD_L + chartW / 2}
+            y={y0 + (hasSubLabels ? 46 : 36)}
             fill="#667085"
-            fontSize={9.5}
+            fontSize={10}
             fontWeight={600}
-            textAnchor="end"
+            textAnchor="middle"
           >
             {xAxisTitle}
           </text>
@@ -154,11 +156,11 @@ export default function BarChart({
           const by = y0 - barH;
           const isHighlight = Boolean(d.highlight);
           const isMaxVal = maxVal > 0 && d.value === maxVal;
-          const isCurrentAndPeak = isHighlight && isMaxVal;
-          const isPeakOnly = isMaxVal && !isHighlight;
           const isHighlightOnly = isHighlight && !isMaxVal;
           const isSelected = selectedIndex === i;
           const isClickable = Boolean(onBarClick);
+          const mobileWeekMatch = isMobile && d.label ? /^Minggu (\d+)$/.exec(d.label) : null;
+          const isMobileCurrentWeek = isMobile && d.label === "Minggu ini";
 
           const barFill = isSelected
             ? "#818CF8"
@@ -176,7 +178,7 @@ export default function BarChart({
               onClick={() => {
                 if (onBarClick) onBarClick(i, d);
               }}
-              style={{ cursor: isClickable ? "pointer" : "default" }}
+              className={isClickable ? "cursor-pointer" : undefined}
             >
               <title>
                 {d.tooltip || `${d.label || "Data"}: ${d.value} ${yAxisUnit.toLowerCase()}`}
@@ -187,7 +189,7 @@ export default function BarChart({
                   x={cx - slotW / 2}
                   y={PAD_T}
                   width={slotW}
-                  height={chartH + PAD_B}
+                  height={chartH + (hasSubLabels ? 34 : 24)}
                   fill="transparent"
                 />
               )}
@@ -242,7 +244,7 @@ export default function BarChart({
                 />
               )}
 
-              {isMobile && d.label && d.label.startsWith("Minggu ") ? (
+              {mobileWeekMatch || isMobileCurrentWeek ? (
                 <>
                   <text
                     x={cx}
@@ -258,7 +260,7 @@ export default function BarChart({
                     fontWeight={700}
                     textAnchor="middle"
                   >
-                    {`M${d.label.replace("Minggu ", "").trim()}`}
+                    {isMobileCurrentWeek ? "M. Ini" : `M${mobileWeekMatch![1]}`}
                   </text>
                   {d.subLabel && (
                     <text
@@ -277,7 +279,7 @@ export default function BarChart({
                   {d.label && (
                     <text
                       x={cx}
-                      y={y0 + (d.subLabel ? 14 : 17)}
+                      y={y0 + (hasSubLabels ? 15 : 17)}
                       fill={
                         isMaxVal
                           ? "#34D399"
@@ -295,7 +297,7 @@ export default function BarChart({
                   {d.subLabel && (
                     <text
                       x={cx}
-                      y={y0 + 26}
+                      y={y0 + 28}
                       fill="#667085"
                       fontSize={xSubLabelFontSize}
                       textAnchor="middle"

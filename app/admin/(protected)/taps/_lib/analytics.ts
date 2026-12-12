@@ -109,7 +109,10 @@ export function getWeekRange(date: Date) {
   const startStr = monday.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
   const endStr = sunday.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
 
-  const weekKey = `${monday.getFullYear()}-W${String(getWeekNumber(monday)).padStart(2, "0")}`;
+  const thursday = new Date(
+    Date.UTC(monday.getFullYear(), monday.getMonth(), monday.getDate() + 3)
+  );
+  const weekKey = `${thursday.getUTCFullYear()}-W${String(getWeekNumber(monday)).padStart(2, "0")}`;
   const label = `${startStr} s/d ${endStr}`;
 
   return { start: monday, end: sunday, label, weekKey };
@@ -235,7 +238,7 @@ export function buildDailyTrend30(logs: TapLogEntry[]): ChartBarItem[] {
 
     days.push({
       label,
-      subLabel: dateStr,
+      subLabel: i === 0 ? dateStr : undefined,
       value: count,
       highlight: i === 0,
       tooltip: `${fullDate}: ${count} tap`,
@@ -281,7 +284,6 @@ export function buildCustomDailyTrend(
 
     days.push({
       label: dateStr,
-      subLabel: dateStr,
       value: count,
       highlight: false,
       tooltip: `${fullDate}: ${count} tap`,
@@ -290,6 +292,17 @@ export function buildCustomDailyTrend(
 
     current.setDate(current.getDate() + 1);
     stepCount++;
+  }
+  if (days.length > 10) {
+    const step = Math.ceil(days.length / 8);
+    const minEdgeGap = Math.max(2, Math.ceil(step / 2));
+    return days.map((item, idx) => {
+      const showLabel =
+        idx === 0 ||
+        idx === days.length - 1 ||
+        (idx % step === 0 && days.length - 1 - idx >= minEdgeGap);
+      return showLabel ? item : { ...item, label: "" };
+    });
   }
   return days;
 }

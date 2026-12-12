@@ -299,7 +299,7 @@ export default function TrendsTab({
         weekKey: wInfo.weekKey,
         label: wInfo.label,
         subLabel: isCurrentWeek ? "Minggu ini" : `Minggu ${getWeekNumber(wInfo.start)}`,
-        mobileSubLabel: `${sDay}/${sMo}-${eDay}/${eMo}`,
+        mobileSubLabel: `${sDay}/${sMo} s/d ${eDay}/${eMo}`,
         start: wInfo.start,
         end: wInfo.end,
         count: wLogs.length,
@@ -399,15 +399,27 @@ export default function TrendsTab({
 
   const weeklyChartData = useMemo(() => {
     const currentWeekKey = getWeekRange(new Date()).weekKey;
-    return weeklyTrendData.map((w) => ({
-      label: w.subLabel,
-      subLabel: w.label,
-      mobileSubLabel: w.mobileSubLabel,
-      value: w.count,
-      weekKey: w.weekKey,
-      highlight: w.weekKey === currentWeekKey,
-      tooltip: `${w.subLabel} (${w.label}): ${w.count} tap`,
-    }));
+    const total = weeklyTrendData.length;
+    const isDense = total > 12;
+    const step = isDense ? Math.ceil(total / 8) : 1;
+    const minEdgeGap = Math.max(2, Math.ceil(step / 2));
+
+    return weeklyTrendData.map((w, idx) => {
+      const showLabel =
+        !isDense ||
+        idx === 0 ||
+        idx === total - 1 ||
+        (idx % step === 0 && total - 1 - idx >= minEdgeGap);
+      return {
+        label: showLabel ? w.subLabel : "",
+        subLabel: isDense ? undefined : w.label,
+        mobileSubLabel: w.mobileSubLabel,
+        value: w.count,
+        weekKey: w.weekKey,
+        highlight: w.weekKey === currentWeekKey,
+        tooltip: `${w.subLabel} (${w.label}): ${w.count} tap`,
+      };
+    });
   }, [weeklyTrendData]);
 
   const drilldownLogs = useMemo(() => {
