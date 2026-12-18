@@ -780,10 +780,17 @@ export async function processCustomDesign(sourceImg: HTMLImageElement) {
 
 export function generateRandomCode(length = 6): string {
   const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  const maxValid = Math.floor(256 / chars.length) * chars.length;
   let out = "";
-  const arr = new Uint8Array(length);
-  crypto.getRandomValues(arr);
-  for (let i = 0; i < length; i++) out += chars[arr[i] % chars.length];
+  const arr = new Uint8Array(Math.max(16, length * 2));
+  while (out.length < length) {
+    crypto.getRandomValues(arr);
+    for (let i = 0; i < arr.length && out.length < length; i++) {
+      if (arr[i] < maxValid) {
+        out += chars[arr[i] % chars.length];
+      }
+    }
+  }
   return out;
 }
 

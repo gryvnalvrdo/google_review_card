@@ -7,10 +7,15 @@ const domain = process.argv[3] ?? "<isi-domain-vercel-kamu>";
 
 function randomCode(length = 6) {
   const chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  const maxValid = Math.floor(256 / chars.length) * chars.length;
   let out = "";
-  const bytes = crypto.randomBytes(length);
-  for (let i = 0; i < length; i++) {
-    out += chars[bytes[i] % chars.length];
+  while (out.length < length) {
+    const bytes = crypto.randomBytes(Math.max(16, length * 2));
+    for (let i = 0; i < bytes.length && out.length < length; i++) {
+      if (bytes[i] < maxValid) {
+        out += chars[bytes[i] % chars.length];
+      }
+    }
   }
   return out;
 }

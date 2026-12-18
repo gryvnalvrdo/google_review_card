@@ -1,16 +1,37 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { getCard, isReservedCardCode, recordTap, tryAcquireTapDedup } from "../../../lib/kv";
+import {
+  getCard,
+  isMissRateLimited,
+  isReservedCardCode,
+  recordCardMiss,
+  recordTap,
+  tryAcquireTapDedup,
+  tryAcquireTapWriteBudget,
+  type CardRecord,
+} from "../../../lib/kv";
 import { extractClientIp, isAdminLoggedIn } from "../../../lib/auth";
-import { isAllowedReviewUrl, isInstagramUrl, getInstagramDeepLinks } from "../../../lib/redirect";
+import {
+  getInstagramDeepLinks,
+  isInstagramUrl,
+  normalizeReviewUrl,
+} from "../../../lib/redirect";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const NO_CACHE_HEADERS = {
-  "Content-Type": "text/html; charset=utf-8",
+const REDIRECT_SECURITY_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
   Pragma: "no-cache",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+};
+
+const NO_CACHE_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  ...REDIRECT_SECURITY_HEADERS,
 };
 
 const NOT_ACTIVE_HTML = `<!doctype html>
@@ -81,6 +102,46 @@ const NOT_ACTIVE_HTML = `<!doctype html>
       <h1>Kartu Belum Aktif</h1>
       <p>Kartu ini belum terhubung ke toko manapun. Hubungi penyedia kartu Anda untuk mengaktifkannya.</p>
       <div class="pill">Belum terdaftar di sistem</div>
+    </div>
+  </body>
+</html>`;
+
+const RATE_LIMITED_HTML = `<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <title>Terlalu Banyak Permintaan</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #0B0D12;
+        color: #E6EAF2;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .card {
+        background: #12151E;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 16px;
+        padding: 32px 24px;
+        text-align: center;
+        max-width: 380px;
+        width: 100%;
+      }
+      h1 { font-size: 1.15rem; font-weight: 700; margin-bottom: 10px; }
+      p { color: #9BA3B4; font-size: 0.875rem; line-height: 1.6; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Terlalu Banyak Permintaan</h1>
+      <p>Permintaan kode tidak valid terlalu sering terdeteksi. Silakan tunggu sekitar 1 menit sebelum mencoba kembali.</p>
     </div>
   </body>
 </html>`;
@@ -190,18 +251,27 @@ function isLikelyPrefetchOrBot(req: NextRequest): boolean {
   if (purpose.includes("prefetch") || purpose.includes("preview") || purpose.includes("prerender")) {
     return true;
   }
-  if (req.headers.get("next-router-prefetch")) {
+  if (req.headers.get("next-router-prefetch") || req.headers.get("x-middleware-prefetch")) {
     return true;
   }
+
+  const fetchMode = (req.headers.get("sec-fetch-mode") || "").trim().toLowerCase();
+  if (fetchMode && fetchMode !== "navigate") {
+    return true;
+  }
+  const fetchDest = (req.headers.get("sec-fetch-dest") || "").trim().toLowerCase();
+  if (fetchDest && fetchDest !== "document") {
+    return true;
+  }
+
   const ua = (req.headers.get("user-agent") || "").trim();
   if (!ua) {
-    const accept = (req.headers.get("accept") || "").toLowerCase();
-    return !accept.includes("text/html");
+    return true;
   }
   if (/\bCFNetwork\b/i.test(ua) && !/Safari|Mobile\//i.test(ua)) {
     return true;
   }
-  return /WhatsApp|TelegramBot|facebookexternalhit|Facebot|Meta-ExternalAgent|Meta-ExternalFetcher|Twitterbot|Slackbot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|LINE\/|Line-Poker|Pinterestbot|Embedly|Quora Link Preview|vkShare|Viber|SkypeUriPreview|Snapchat|UptimeRobot|Pingdom|Better Stack|Datadog|HeadlessChrome|PhantomJS|Playwright|Puppeteer|curl\/|Wget\/|python-requests|PostmanRuntime|Go-http-client|axios\/|node-fetch|undici/i.test(
+  return /WhatsApp|TelegramBot|facebookexternalhit|Facebot|Meta-ExternalAgent|Meta-ExternalFetcher|Twitterbot|Slackbot|Slack-ImgProxy|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|Line-Poker|Linespider|Pinterestbot|Embedly|Quora Link Preview|vkShare|Viber|SkypeUriPreview|Snap URL Preview|SnapchatAds|LinkPresentation|AppleCoreMedia|Bytespider|GPTBot|ChatGPT-User|ClaudeBot|PerplexityBot|OAI-SearchBot|CCBot|AhrefsBot|SemrushBot|MJ12bot|DotBot|YandexBot|Baiduspider|DuckDuckBot|Sogou|Exabot|ia_archiver|PetalBot|Amazonbot|MetaInspector|Mediapartners-Google|AdsBot-Google|Google-InspectionTool|GoogleOther|Chrome-Lighthouse|GTmetrix|StatusCake|Site24x7|Checkly|vercel-screenshot|UptimeRobot|Pingdom|Better Stack|Datadog|HeadlessChrome|PhantomJS|Playwright|Puppeteer|curl\/|Wget\/|python-requests|python-urllib|python-httpx|aiohttp|HttpClient|Java\/|okhttp|Apache-HttpClient|libwww-perl|GuzzleHttp|PowerShell|Invoke-WebRequest|HTTPie|Insomnia|Scrapy|Selenium|WebDriver|Cypress|PostmanRuntime|Go-http-client|axios\/|node-fetch|undici|superagent|Deno\/|Bun\/|k6\/|wrk\//i.test(
     ua
   );
 }
@@ -398,29 +468,68 @@ function instagramBridgeHtml(
 </html>`;
 }
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ code: string }> }
-) {
-  const resolvedParams = await params;
-  const rawCode = resolvedParams?.code || "";
-  const code = rawCode.trim();
-  const wantsPreview = req.nextUrl.searchParams.get("preview") === "1";
+type CardLookupOutcome =
+  | { kind: "rate_limited" }
+  | { kind: "inactive" }
+  | { kind: "kv_error"; code: string }
+  | { kind: "ok"; code: string; card: CardRecord; targetUrl: string; clientIp: string };
 
-  if (!/^[a-zA-Z0-9_-]{1,20}$/.test(code) || isReservedCardCode(code)) {
-    return new NextResponse(NOT_ACTIVE_HTML, {
-      status: 200,
-      headers: NO_CACHE_HEADERS,
-    });
+async function resolveCardTarget(req: NextRequest, rawCodeParam: string): Promise<CardLookupOutcome> {
+  const clientIp = extractClientIp(req);
+  if (isMissRateLimited(clientIp)) {
+    return { kind: "rate_limited" };
   }
 
-  let card = null;
+  const code = (rawCodeParam || "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+  if (!/^[a-zA-Z0-9_-]{1,20}$/.test(code) || isReservedCardCode(code)) {
+    recordCardMiss(clientIp);
+    return { kind: "inactive" };
+  }
 
+  let card: CardRecord | null = null;
   try {
     card = await getCard(code);
   } catch (err) {
     console.error("KV connection error on tap code=" + code, err);
-    return new NextResponse(retryHtml(code), {
+    return { kind: "kv_error", code };
+  }
+
+  if (!card) {
+    recordCardMiss(clientIp);
+    return { kind: "inactive" };
+  }
+
+  let targetUrl = normalizeReviewUrl(card.googleReviewUrl || "");
+  if (!targetUrl) {
+    if (card.storeName && card.storeName.trim()) {
+      targetUrl = `https://www.google.com/search?q=${encodeURIComponent(card.storeName.trim())}+ulasan`;
+    } else {
+      return { kind: "inactive" };
+    }
+  }
+
+  return { kind: "ok", code, card, targetUrl, clientIp };
+}
+
+export async function HEAD(
+  req: NextRequest,
+  { params }: { params: Promise<{ code: string }> }
+) {
+  const resolvedParams = await params;
+  const outcome = await resolveCardTarget(req, resolvedParams?.code || "");
+
+  if (outcome.kind === "rate_limited") {
+    return new NextResponse(null, {
+      status: 429,
+      headers: {
+        ...NO_CACHE_HEADERS,
+        "Retry-After": "60",
+      },
+    });
+  }
+
+  if (outcome.kind === "kv_error") {
+    return new NextResponse(null, {
       status: 503,
       headers: {
         ...NO_CACHE_HEADERS,
@@ -429,40 +538,95 @@ export async function GET(
     });
   }
 
-  if (!card) {
-    return new NextResponse(NOT_ACTIVE_HTML, {
+  if (outcome.kind === "inactive") {
+    return new NextResponse(null, {
       status: 200,
       headers: NO_CACHE_HEADERS,
     });
   }
 
-  let targetUrl = card.googleReviewUrl?.trim();
-  if (!targetUrl || !isAllowedReviewUrl(targetUrl)) {
-    if (card.storeName && card.storeName.trim()) {
-      targetUrl = `https://www.google.com/search?q=${encodeURIComponent(card.storeName.trim())}+ulasan`;
-    } else {
-      return new NextResponse(NOT_ACTIVE_HTML, {
+  if (isInstagramUrl(outcome.targetUrl)) {
+    const userAgent = req.headers.get("user-agent") || "";
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(userAgent);
+    if (isMobile) {
+      return new NextResponse(null, {
         status: 200,
         headers: NO_CACHE_HEADERS,
       });
     }
   }
 
+  return new NextResponse(null, {
+    status: 302,
+    headers: {
+      ...REDIRECT_SECURITY_HEADERS,
+      Location: outcome.targetUrl,
+    },
+  });
+}
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ code: string }> }
+) {
+  const resolvedParams = await params;
+  const outcome = await resolveCardTarget(req, resolvedParams?.code || "");
+
+  if (outcome.kind === "rate_limited") {
+    return new NextResponse(RATE_LIMITED_HTML, {
+      status: 429,
+      headers: {
+        ...NO_CACHE_HEADERS,
+        "Retry-After": "60",
+      },
+    });
+  }
+
+  if (outcome.kind === "kv_error") {
+    return new NextResponse(retryHtml(outcome.code), {
+      status: 503,
+      headers: {
+        ...NO_CACHE_HEADERS,
+        "Retry-After": "2",
+      },
+    });
+  }
+
+  if (outcome.kind === "inactive") {
+    return new NextResponse(NOT_ACTIVE_HTML, {
+      status: 200,
+      headers: NO_CACHE_HEADERS,
+    });
+  }
+
+  const { code, card, targetUrl, clientIp } = outcome;
+  const wantsPreview = req.nextUrl.searchParams.get("preview") === "1";
   const isPreview = wantsPreview ? await isAdminLoggedIn().catch(() => false) : false;
   const isTargetInstagram = isInstagramUrl(targetUrl);
   const isReopenedInstagramTab =
     isTargetInstagram && req.nextUrl.searchParams.get("opened") === "1";
-  const skipTracking = isPreview || isReopenedInstagramTab || isLikelyPrefetchOrBot(req);
+
+  const canonicalCode = card.code || code;
+  const dedupCookieName = `rc_d_${crypto
+    .createHash("sha256")
+    .update(canonicalCode.toLowerCase())
+    .digest("hex")
+    .slice(0, 8)}`;
+  const hasDedupCookie = req.cookies.get(dedupCookieName)?.value === "1";
+  const likelyBotOrPrefetch = isLikelyPrefetchOrBot(req);
+  const skipTracking =
+    isPreview || isReopenedInstagramTab || hasDedupCookie || likelyBotOrPrefetch;
 
   if (!skipTracking) {
-    const canonicalCode = card.code || code;
-    const tapFingerprint = `${extractClientIp(req)}|${(req.headers.get("user-agent") || "").slice(0, 120)}`;
+    const tapFingerprint = `${clientIp}|${(req.headers.get("user-agent") || "").slice(0, 120)}`;
     const tappedAt = new Date().toISOString();
     const storeName = card.storeName;
 
     const trackPromise = (async () => {
-      const acquired = await tryAcquireTapDedup(canonicalCode, tapFingerprint, 5);
-      if (!acquired) return;
+      const dedupOk = await tryAcquireTapDedup(canonicalCode, tapFingerprint, 30);
+      if (!dedupOk) return;
+      const budgetOk = await tryAcquireTapWriteBudget(clientIp, canonicalCode);
+      if (!budgetOk) return;
       await recordTap({
         code: canonicalCode,
         storeName,
@@ -471,8 +635,13 @@ export async function GET(
     })().catch((err) => {
       console.error("Failed to record tap for code=" + canonicalCode, err);
     });
-    waitUntil(trackPromise);
+
+    try {
+      waitUntil(trackPromise);
+    } catch {}
   }
+
+  let response: NextResponse;
 
   if (isTargetInstagram) {
     const userAgent = req.headers.get("user-agent") || "";
@@ -480,22 +649,41 @@ export async function GET(
 
     if (isMobile) {
       const deepLinks = getInstagramDeepLinks(targetUrl);
-      return new NextResponse(instagramBridgeHtml(card.storeName, deepLinks, isPreview), {
+      response = new NextResponse(instagramBridgeHtml(card.storeName, deepLinks, isPreview), {
         status: 200,
         headers: {
           ...NO_CACHE_HEADERS,
           ...(isPreview ? { "X-ReviewCard-Preview": "1" } : {}),
         },
       });
+    } else {
+      response = NextResponse.redirect(targetUrl, {
+        status: 302,
+        headers: {
+          ...REDIRECT_SECURITY_HEADERS,
+          ...(isPreview ? { "X-ReviewCard-Preview": "1" } : {}),
+        },
+      });
     }
+  } else {
+    response = NextResponse.redirect(targetUrl, {
+      status: 302,
+      headers: {
+        ...REDIRECT_SECURITY_HEADERS,
+        ...(isPreview ? { "X-ReviewCard-Preview": "1" } : {}),
+      },
+    });
   }
 
-  return NextResponse.redirect(targetUrl, {
-    status: 302,
-    headers: {
-      "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-      Pragma: "no-cache",
-      ...(isPreview ? { "X-ReviewCard-Preview": "1" } : {}),
-    },
-  });
+  if (!isPreview && !likelyBotOrPrefetch) {
+    response.cookies.set(dedupCookieName, "1", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 30,
+      path: "/c",
+    });
+  }
+
+  return response;
 }

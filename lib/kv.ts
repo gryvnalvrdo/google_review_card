@@ -143,6 +143,19 @@ if (!hasKv && process.env.NODE_ENV !== "production" && memoryStore.size === 0) {
 }
 
 const lastKnownCards = new Map<string, CardRecord>();
+const tapWriteMemoryStore = new Map<string, { count: number; expiresAt: number }>();
+const missStore = new Map<string, { count: number; firstAt: number }>();
+
+const MAX_MEMORY_CACHE_ENTRIES = 2000;
+const MAX_RATE_ENTRIES = 5000;
+const TAP_WRITE_WINDOW_SECONDS = 60;
+const TAP_WRITE_CARD_LIMIT = 5;
+const TAP_WRITE_IP_LIMIT = 20;
+const MISS_WINDOW_MS = 60_000;
+const MISS_MAX_ATTEMPTS = 30;
+
+const TAP_WRITE_BUDGET_LUA =
+  "local c1 = redis.call('INCR', KEYS[1]); if c1 == 1 or redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; local c2 = redis.call('INCR', KEYS[2]); if c2 == 1 or redis.call('TTL', KEYS[2]) < 0 then redis.call('EXPIRE', KEYS[2], ARGV[1]); end; if c1 > tonumber(ARGV[2]) or c2 > tonumber(ARGV[3]) then return 0; end; return 1;";
 
 function parseTapEntry(item: unknown): TapLogEntry | null {
   if (!item) return null;
@@ -187,6 +200,10 @@ async function readRawTapLogChunks(maxItems: number): Promise<string[]> {
 }
 
 function cacheCardRecord(record: CardRecord): void {
+  if (lastKnownCards.size >= MAX_MEMORY_CACHE_ENTRIES) {
+    const oldest = lastKnownCards.keys().next().value;
+    if (oldest !== undefined) lastKnownCards.delete(oldest);
+  }
   lastKnownCards.set(record.code, record);
   lastKnownCards.set(record.code.toLowerCase(), record);
 }
@@ -203,30 +220,61 @@ export async function getCard(code: string): Promise<CardRecord | null> {
     try {
       const pipe = vercelKv.pipeline();
       for (const cand of candidates) {
-        pipe.get<CardRecord>(KEY_PREFIX + cand);
+        pipe.get<Partial<CardRecord>>(KEY_PREFIX + cand);
       }
       pipe.hget<string>(ALIAS_KEY, lower);
       const results = await retryOrThrow(() => pipe.exec());
+      const aliasCode = results?.[candidates.length] as string | null | undefined;
 
       for (let i = 0; i < candidates.length; i++) {
-        const hit = results?.[i] as CardRecord | null | undefined;
-        if (hit && hit.code) {
-          cacheCardRecord(hit);
-          return hit;
+        const hit = results?.[i] as Partial<CardRecord> | null | undefined;
+        if (hit && typeof hit === "object" && (hit.code || hit.googleReviewUrl)) {
+          const record: CardRecord = {
+            ...(hit as CardRecord),
+            code: hit.code || candidates[i],
+          };
+          cacheCardRecord(record);
+          if (aliasCode !== record.code) {
+            vercelKv.hset(ALIAS_KEY, { [lower]: record.code }).catch(() => {});
+          }
+          return record;
         }
       }
 
-      const aliasCode = results?.[candidates.length] as string | null | undefined;
       if (aliasCode && typeof aliasCode === "string" && !candidates.includes(aliasCode)) {
-        const aliased = await retryOrThrow(() => vercelKv!.get<CardRecord>(KEY_PREFIX + aliasCode));
-        if (aliased && aliased.code) {
-          cacheCardRecord(aliased);
-          return aliased;
+        const aliased = await retryOrThrow(() =>
+          vercelKv!.get<Partial<CardRecord>>(KEY_PREFIX + aliasCode)
+        );
+        if (aliased && typeof aliased === "object" && (aliased.code || aliased.googleReviewUrl)) {
+          const record: CardRecord = {
+            ...(aliased as CardRecord),
+            code: aliased.code || aliasCode,
+          };
+          cacheCardRecord(record);
+          return record;
+        }
+      }
+
+      const indexCodes = await retryOrThrow(() => vercelKv!.smembers<string[]>(INDEX_KEY));
+      const matched = (indexCodes ?? []).find((c) => c.toLowerCase() === lower);
+      if (matched) {
+        const data = await retryOrThrow(() =>
+          vercelKv!.get<Partial<CardRecord>>(KEY_PREFIX + matched)
+        );
+        if (data && typeof data === "object" && (data.code || data.googleReviewUrl)) {
+          const record: CardRecord = {
+            ...(data as CardRecord),
+            code: data.code || matched,
+          };
+          cacheCardRecord(record);
+          vercelKv.hset(ALIAS_KEY, { [lower]: matched }).catch(() => {});
+          return record;
         }
       }
 
       lastKnownCards.delete(trimmed);
       lastKnownCards.delete(lower);
+      lastKnownCards.delete(upper);
       return null;
     } catch (err) {
       const fallback =
@@ -256,28 +304,7 @@ export async function getCard(code: string): Promise<CardRecord | null> {
 }
 
 export async function findCardCaseInsensitive(code: string): Promise<CardRecord | null> {
-  assertKvReady();
-  const trimmed = (code || "").trim();
-  if (!trimmed) return null;
-
-  const fastHit = await getCard(trimmed);
-  if (fastHit) return fastHit;
-
-  if (hasKv && vercelKv) {
-    const lower = trimmed.toLowerCase();
-    const indexCodes = await vercelKv.smembers<string[]>(INDEX_KEY).catch(() => []);
-    const matched = (indexCodes ?? []).find((c) => c.toLowerCase() === lower);
-    if (matched) {
-      const data = await vercelKv.get<CardRecord>(KEY_PREFIX + matched);
-      if (data) {
-        cacheCardRecord(data);
-        vercelKv.hset(ALIAS_KEY, { [lower]: matched }).catch(() => {});
-        return data;
-      }
-    }
-  }
-
-  return null;
+  return getCard(code);
 }
 
 export async function setCard(record: CardRecord): Promise<void> {
@@ -309,10 +336,30 @@ export async function getTapVersion(): Promise<string> {
   return String(memoryTapVersion);
 }
 
+function acquireMemoryDedup(hash: string, ttlSeconds: number): boolean {
+  const now = Date.now();
+  if (tapDedupStore.size > 1000) {
+    for (const [k, exp] of tapDedupStore.entries()) {
+      if (exp <= now) tapDedupStore.delete(k);
+    }
+  }
+  while (tapDedupStore.size >= MAX_RATE_ENTRIES) {
+    const oldest = tapDedupStore.keys().next().value;
+    if (oldest === undefined) break;
+    tapDedupStore.delete(oldest);
+  }
+  const existingExp = tapDedupStore.get(hash);
+  if (existingExp && existingExp > now) {
+    return false;
+  }
+  tapDedupStore.set(hash, now + ttlSeconds * 1000);
+  return true;
+}
+
 export async function tryAcquireTapDedup(
   code: string,
   fingerprint: string,
-  ttlSeconds = 5
+  ttlSeconds = 30
 ): Promise<boolean> {
   assertKvReady();
   const hash = crypto
@@ -322,24 +369,109 @@ export async function tryAcquireTapDedup(
     .slice(0, 16);
 
   if (hasKv && vercelKv) {
-    const res = await vercelKv
-      .set<number>(TAP_DEDUP_PREFIX + hash, 1, { nx: true, ex: ttlSeconds })
-      .catch(() => "OK" as const);
-    return res === "OK";
-  }
-
-  const now = Date.now();
-  if (tapDedupStore.size > 1000) {
-    for (const [k, exp] of tapDedupStore.entries()) {
-      if (exp <= now) tapDedupStore.delete(k);
+    try {
+      const res = await vercelKv.set<number>(TAP_DEDUP_PREFIX + hash, 1, {
+        nx: true,
+        ex: ttlSeconds,
+      });
+      return res === "OK";
+    } catch {
+      return acquireMemoryDedup(hash, ttlSeconds);
     }
   }
-  const existingExp = tapDedupStore.get(hash);
-  if (existingExp && existingExp > now) {
+
+  return acquireMemoryDedup(hash, ttlSeconds);
+}
+
+function incrementMemoryBudgetKey(key: string, limit: number): boolean {
+  const now = Date.now();
+  if (tapWriteMemoryStore.size > 1000) {
+    for (const [k, v] of tapWriteMemoryStore.entries()) {
+      if (v.expiresAt <= now) tapWriteMemoryStore.delete(k);
+    }
+  }
+  while (tapWriteMemoryStore.size >= MAX_RATE_ENTRIES) {
+    const oldest = tapWriteMemoryStore.keys().next().value;
+    if (oldest === undefined) break;
+    tapWriteMemoryStore.delete(oldest);
+  }
+  const existing = tapWriteMemoryStore.get(key);
+  if (!existing || existing.expiresAt <= now) {
+    tapWriteMemoryStore.set(key, {
+      count: 1,
+      expiresAt: now + TAP_WRITE_WINDOW_SECONDS * 1000,
+    });
+    return 1 <= limit;
+  }
+  existing.count += 1;
+  return existing.count <= limit;
+}
+
+function acquireMemoryTapWriteBudget(cardKey: string, ipKey: string): boolean {
+  const cardOk = incrementMemoryBudgetKey(cardKey, TAP_WRITE_CARD_LIMIT);
+  const ipOk = incrementMemoryBudgetKey(ipKey, TAP_WRITE_IP_LIMIT);
+  return cardOk && ipOk;
+}
+
+export async function tryAcquireTapWriteBudget(ip: string, code: string): Promise<boolean> {
+  assertKvReady();
+  const normalizedIp = (ip || "unknown").trim();
+  const ipHash = crypto.createHash("sha256").update(normalizedIp).digest("hex").slice(0, 16);
+  const pairHash = crypto
+    .createHash("sha256")
+    .update(`${normalizedIp}|${code.toLowerCase()}`)
+    .digest("hex")
+    .slice(0, 16);
+
+  const cardKey = `rl:tapcard:${pairHash}`;
+  const ipKey = `rl:tapip:${ipHash}`;
+
+  if (hasKv && vercelKv) {
+    try {
+      const allowed = await vercelKv.eval<number[], number>(
+        TAP_WRITE_BUDGET_LUA,
+        [cardKey, ipKey],
+        [TAP_WRITE_WINDOW_SECONDS, TAP_WRITE_CARD_LIMIT, TAP_WRITE_IP_LIMIT]
+      );
+      return Number(allowed) === 1;
+    } catch {
+      return acquireMemoryTapWriteBudget(cardKey, ipKey);
+    }
+  }
+
+  return acquireMemoryTapWriteBudget(cardKey, ipKey);
+}
+
+export function isMissRateLimited(ip: string): boolean {
+  const rec = missStore.get(ip);
+  if (!rec) return false;
+  if (Date.now() - rec.firstAt > MISS_WINDOW_MS) {
+    missStore.delete(ip);
     return false;
   }
-  tapDedupStore.set(hash, now + ttlSeconds * 1000);
-  return true;
+  return rec.count >= MISS_MAX_ATTEMPTS;
+}
+
+export function recordCardMiss(ip: string): void {
+  const now = Date.now();
+  if (missStore.size > 500) {
+    for (const [k, v] of missStore.entries()) {
+      if (now - v.firstAt > MISS_WINDOW_MS) {
+        missStore.delete(k);
+      }
+    }
+  }
+  while (missStore.size >= MAX_RATE_ENTRIES) {
+    const oldest = missStore.keys().next().value;
+    if (oldest === undefined) break;
+    missStore.delete(oldest);
+  }
+  const existing = missStore.get(ip);
+  if (!existing || now - existing.firstAt > MISS_WINDOW_MS) {
+    missStore.set(ip, { count: 1, firstAt: now });
+    return;
+  }
+  existing.count += 1;
 }
 
 export async function recordTap(entry: TapLogEntry): Promise<void> {

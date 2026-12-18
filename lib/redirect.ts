@@ -30,6 +30,30 @@ const INSTAGRAM_RESERVED_SEGMENTS = new Set([
   "direct",
 ]);
 
+const BLOCKED_GOOGLE_PATHS = [
+  "/url",
+  "/amp",
+  "/aclk",
+  "/interstitial",
+  "/pagead",
+  "/accounts",
+  "/setprefs",
+  "/sorry",
+];
+
+const BLOCKED_INSTAGRAM_PATHS = ["/accounts", "/linkshim", "/o", "/l"];
+
+function stripInvisibleChars(value: string): string {
+  return (value || "").replace(/[\u200B-\u200D\uFEFF\r\n\t]/g, "").trim();
+}
+
+function hasBlockedPathPrefix(pathname: string, blockedPrefixes: string[]): boolean {
+  const normalized = pathname.toLowerCase();
+  return blockedPrefixes.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`)
+  );
+}
+
 export type GoogleInputParseResult = {
   kind: "empty" | "placeid" | "url" | "invalid";
   placeId?: string;
@@ -39,9 +63,10 @@ export type GoogleInputParseResult = {
 };
 
 export function isInstagramUrl(url?: string): boolean {
-  if (!url) return false;
+  const cleaned = stripInvisibleChars(url || "");
+  if (!cleaned) return false;
   try {
-    const parsed = new URL(url.trim());
+    const parsed = new URL(cleaned);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
     if (parsed.username || parsed.password) return false;
     return ALLOWED_INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase());
@@ -53,7 +78,7 @@ export function isInstagramUrl(url?: string): boolean {
 export function isInstagramPostOrReelUrl(url?: string): boolean {
   if (!isInstagramUrl(url)) return false;
   try {
-    const parsed = new URL(url!.trim());
+    const parsed = new URL(stripInvisibleChars(url!));
     const segments = parsed.pathname.split("/").filter(Boolean);
     return (
       segments.length >= 2 &&
@@ -65,8 +90,7 @@ export function isInstagramPostOrReelUrl(url?: string): boolean {
 }
 
 export function extractInstagramUsername(urlOrUsername?: string): string {
-  if (!urlOrUsername) return "";
-  const trimmed = urlOrUsername.trim();
+  const trimmed = stripInvisibleChars(urlOrUsername || "");
   if (!trimmed) return "";
 
   const looksLikeInstagramDomain = /^(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|instagr\.am)(?:\/|$)/i.test(
@@ -95,7 +119,7 @@ export function extractInstagramUsername(urlOrUsername?: string): string {
 }
 
 export function formatInstagramUrl(input: string): string {
-  const raw = (input || "").trim();
+  const raw = stripInvisibleChars(input || "");
   if (!raw) return "";
 
   const looksLikeUrlOrDomain =
@@ -108,7 +132,9 @@ export function formatInstagramUrl(input: string): string {
     try {
       const parsed = new URL(candidate);
       const pathname = parsed.pathname.replace(/\/+$/, "").replace(/[<>"'\\]/g, "");
-      if (!pathname || pathname === "/") return "";
+      if (!pathname || pathname === "/" || hasBlockedPathPrefix(pathname, BLOCKED_INSTAGRAM_PATHS)) {
+        return "";
+      }
       return `https://www.instagram.com${pathname}/`;
     } catch {
       return "";
@@ -131,13 +157,14 @@ export function getInstagramDeepLinks(urlOrUsername: string): {
   iosUrl: string;
   androidIntent: string;
 } {
-  const clean = (urlOrUsername || "").trim();
-  const webUrl = formatInstagramUrl(clean);
+  const clean = stripInvisibleChars(urlOrUsername || "");
+  const formatted = formatInstagramUrl(clean);
+  const webUrl = formatted || "https://www.instagram.com/";
   const username = extractInstagramUsername(clean);
 
-  if (isInstagramPostOrReelUrl(webUrl)) {
+  if (formatted && isInstagramPostOrReelUrl(formatted)) {
     try {
-      const parsed = new URL(webUrl);
+      const parsed = new URL(formatted);
       const pathname = parsed.pathname.replace(/^\/|\/$/g, "").replace(/[^a-zA-Z0-9/_-]/g, "");
       if (pathname) {
         return {
@@ -163,19 +190,26 @@ export function getInstagramDeepLinks(urlOrUsername: string): {
 }
 
 export function isAllowedReviewUrl(url: string): boolean {
+  const cleaned = stripInvisibleChars(url);
+  if (!cleaned) return false;
   try {
-    const parsed = new URL(url.trim());
+    const parsed = new URL(cleaned);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
     if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
     const path = parsed.pathname.toLowerCase();
 
     if (ALLOWED_INSTAGRAM_HOSTS.has(host)) {
+      if (!path || path === "/") return false;
+      if (hasBlockedPathPrefix(path, BLOCKED_INSTAGRAM_PATHS)) return false;
       return true;
     }
 
     if (ALLOWED_GOOGLE_HOSTS.has(host)) {
-      if ((host.includes("google.") || host === "goo.gl") && (path === "/url" || path.startsWith("/url/"))) {
+      if (host === "goo.gl") {
+        return path === "/maps" || path.startsWith("/maps/");
+      }
+      if (hasBlockedPathPrefix(path, BLOCKED_GOOGLE_PATHS)) {
         return false;
       }
       return true;
@@ -187,34 +221,110 @@ export function isAllowedReviewUrl(url: string): boolean {
   }
 }
 
+export function normalizeReviewUrl(rawInput: string): string | null {
+  const cleaned = stripInvisibleChars(rawInput);
+  if (!cleaned) return null;
+
+  if (/^(?:javascript|data|vbscript|file|blob):/i.test(cleaned)) {
+    return null;
+  }
+
+  if (/^(?:ChIJ[a-zA-Z0-9_-]{10,120}|(?:GhIJ|E[a-zA-Z])[a-zA-Z0-9_-]{18,120})$/.test(cleaned)) {
+    return `https://search.google.com/local/writereview?placeid=${cleaned}`;
+  }
+
+  let candidate = cleaned;
+  if (!/^https?:\/\//i.test(cleaned)) {
+    if (
+      /^(?:www\.|m\.)?(?:search\.google\.com|maps\.google\.com|maps\.google\.co\.id|google\.com|google\.co\.id|g\.page|maps\.app\.goo\.gl|goo\.gl|g\.co|instagram\.com|instagr\.am)(?:\/|\?|$)/i.test(
+        cleaned
+      )
+    ) {
+      candidate = `https://${cleaned}`;
+    } else {
+      return null;
+    }
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === "http:") {
+      parsed.protocol = "https:";
+    }
+    const normalized = parsed.toString();
+    return isAllowedReviewUrl(normalized) ? normalized : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseGoogleMapsOrPlaceId(rawInput: string): GoogleInputParseResult {
-  const raw = (rawInput || "").trim();
+  const raw = stripInvisibleChars(rawInput);
   if (!raw) {
     return { kind: "empty", reviewUrl: "" };
   }
 
-  const placeIdParamMatch = raw.match(/[?&]placeid=([a-zA-Z0-9_-]+)/i);
-  if (placeIdParamMatch?.[1]) {
-    const placeId = placeIdParamMatch[1];
+  if (/^(?:javascript|data|vbscript|file|blob):/i.test(raw)) {
     return {
-      kind: "placeid",
-      placeId,
-      reviewUrl: `https://search.google.com/local/writereview?placeid=${placeId}`,
+      kind: "invalid",
+      reviewUrl: "",
+      error: "Format tautan tidak diizinkan demi keamanan.",
     };
   }
 
+  const hasAnyScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw);
   const looksLikeUrl =
     /^https?:\/\//i.test(raw) ||
-    /^(?:www\.)?(?:google\.|g\.page|maps\.app\.goo\.gl|goo\.gl|g\.co|maps\.google\.)/i.test(raw);
+    /^(?:www\.)?(?:search\.google\.|google\.|g\.page|maps\.app\.goo\.gl|goo\.gl|g\.co|maps\.google\.)/i.test(
+      raw
+    );
 
-  if (looksLikeUrl) {
-    const candidateUrl = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-    const chijMatch = candidateUrl.match(/(ChIJ[a-zA-Z0-9_-]{10,})/);
-    const placeNameMatch = candidateUrl.match(/\/maps\/place\/([^/@?#]+)/i);
+  if (looksLikeUrl || hasAnyScheme) {
+    const candidateUrl = /^https?:\/\//i.test(raw)
+      ? raw
+      : hasAnyScheme
+        ? raw
+        : `https://${raw}`;
+
+    if (!isAllowedReviewUrl(candidateUrl) || isInstagramUrl(candidateUrl)) {
+      return {
+        kind: "invalid",
+        reviewUrl: "",
+        error: "Link harus berasal dari domain resmi Google Review atau Google Maps.",
+      };
+    }
+
+    let safeUrl = candidateUrl;
+    try {
+      const parsed = new URL(candidateUrl);
+      if (parsed.protocol === "http:") {
+        parsed.protocol = "https:";
+      }
+      safeUrl = parsed.toString();
+    } catch {
+      return {
+        kind: "invalid",
+        reviewUrl: "",
+        error: "Link harus berasal dari domain resmi Google Review atau Google Maps.",
+      };
+    }
+
+    const placeNameMatch = safeUrl.match(/\/maps\/place\/([^/@?#]+)/i);
     const suggestedStoreName = placeNameMatch?.[1]
       ? decodeURIComponent(placeNameMatch[1]).replace(/\+/g, " ").trim()
       : undefined;
 
+    const placeIdParamMatch = safeUrl.match(/[?&]placeid=([a-zA-Z0-9_-]{10,120})/i);
+    if (placeIdParamMatch?.[1]) {
+      return {
+        kind: "placeid",
+        placeId: placeIdParamMatch[1],
+        reviewUrl: `https://search.google.com/local/writereview?placeid=${placeIdParamMatch[1]}`,
+        suggestedStoreName,
+      };
+    }
+
+    const chijMatch = safeUrl.match(/(ChIJ[a-zA-Z0-9_-]{10,120})/);
     if (chijMatch?.[1]) {
       return {
         kind: "placeid",
@@ -224,18 +334,20 @@ export function parseGoogleMapsOrPlaceId(rawInput: string): GoogleInputParseResu
       };
     }
 
-    if (isAllowedReviewUrl(candidateUrl) && !isInstagramUrl(candidateUrl)) {
-      return {
-        kind: "url",
-        reviewUrl: candidateUrl,
-        suggestedStoreName,
-      };
-    }
-
     return {
-      kind: "invalid",
-      reviewUrl: "",
-      error: "Link harus berasal dari domain resmi Google Review atau Google Maps.",
+      kind: "url",
+      reviewUrl: safeUrl,
+      suggestedStoreName,
+    };
+  }
+
+  const standalonePlaceParamMatch = raw.match(/^(?:[?&])?placeid=([a-zA-Z0-9_-]{10,120})$/i);
+  if (standalonePlaceParamMatch?.[1]) {
+    const placeId = standalonePlaceParamMatch[1];
+    return {
+      kind: "placeid",
+      placeId,
+      reviewUrl: `https://search.google.com/local/writereview?placeid=${placeId}`,
     };
   }
 
@@ -255,16 +367,22 @@ export function parseGoogleMapsOrPlaceId(rawInput: string): GoogleInputParseResu
 }
 
 export function getPublicGoogleReviewUrl(url?: string, storeName?: string): string {
+  const storeFallback =
+    storeName && storeName.trim()
+      ? `https://www.google.com/search?q=${encodeURIComponent(storeName.trim())}`
+      : "";
+
   if (url && isInstagramUrl(url)) {
     return formatInstagramUrl(url);
   }
 
-  if (!url && storeName && storeName.trim()) {
-    return `https://www.google.com/search?q=${encodeURIComponent(storeName.trim())}`;
-  }
+  if (!url) return storeFallback;
+  let clean = stripInvisibleChars(url);
+  if (!clean) return storeFallback;
 
-  if (!url) return "";
-  let clean = url.trim();
+  const normalized = normalizeReviewUrl(clean);
+  if (!normalized) return storeFallback;
+  clean = normalized;
 
   const matchPlaceId = clean.match(/placeid=([a-zA-Z0-9_\-]+)/i);
   if (matchPlaceId && matchPlaceId[1]) {
@@ -284,9 +402,9 @@ export function getPublicGoogleReviewUrl(url?: string, storeName?: string): stri
   });
   clean = clean.replace(/[?&]$/, "");
 
-  if (!clean && storeName && storeName.trim()) {
-    return `https://www.google.com/search?q=${encodeURIComponent(storeName.trim())}`;
+  if (!clean || !isAllowedReviewUrl(clean)) {
+    return storeFallback;
   }
 
-  return clean || url;
+  return clean;
 }
