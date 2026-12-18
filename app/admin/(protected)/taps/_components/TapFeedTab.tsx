@@ -153,7 +153,7 @@ export default function TapFeedTab({
                   <h3 className="truncate text-sm font-semibold text-ink">
                     {hasSearch ? `Riwayat Tap: ${search.trim()}` : activePeriodInfo.title}
                   </h3>
-                  <p className="mt-0.5 text-xs text-subtle">
+                  <p className="mt-0.5 text-xs text-subtle" suppressHydrationWarning>
                     {hasSearch
                       ? `Menampilkan riwayat khusus toko "${search.trim()}"`
                       : activePeriodInfo.subtitle}
@@ -220,7 +220,7 @@ export default function TapFeedTab({
                             <span className="shrink-0 rounded border border-hairline bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-indigo-300">
                               {log.code}
                             </span>
-                            <span className="whitespace-nowrap tabular-nums">
+                            <span className="whitespace-nowrap tabular-nums" suppressHydrationWarning>
                               {dateStr}, {timeStr}
                             </span>
                           </div>
@@ -228,11 +228,11 @@ export default function TapFeedTab({
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pl-12 sm:shrink-0 sm:justify-end sm:pl-0">
-                        <div className="tabular-nums sm:text-right" title={formatFullDateTime(log.tappedAt)}>
-                          <span className="whitespace-nowrap rounded-full border border-emerald-500/20 bg-emerald-500/[0.08] px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 sm:border-0 sm:bg-transparent sm:p-0 sm:text-xs">
+                        <div className="tabular-nums sm:text-right" title={formatFullDateTime(log.tappedAt)} suppressHydrationWarning>
+                          <span className="whitespace-nowrap rounded-full border border-emerald-500/20 bg-emerald-500/[0.08] px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 sm:border-0 sm:bg-transparent sm:p-0 sm:text-xs" suppressHydrationWarning>
                             {timeAgo(log.tappedAt)}
                           </span>
-                          <div className="hidden font-mono text-[11px] text-muted sm:block">{timeStr}</div>
+                          <div className="hidden font-mono text-[11px] text-muted sm:block" suppressHydrationWarning>{timeStr}</div>
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1.5">

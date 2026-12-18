@@ -63,10 +63,9 @@ export default function TapsClient({
   const [selectedMonth, setSelectedMonth] = useState("");
   const [tapDisplayLimit, setTapDisplayLimit] = useState(10);
   const [showScrollTop, setShowScrollTop] = useState(false);
-  const [, setClockTick] = useState(0);
+  const [todayKey, setTodayKey] = useState(() => toDateInputValue(new Date()));
   const [fetchError, setFetchError] = useState<string | null>(initialFetchError);
   const [maxLogCap, setMaxLogCap] = useState(initialMaxLogCap);
-  const datePickerRef = useRef<HTMLInputElement>(null);
   const isFetchingRef = useRef(false);
   const lastVersionRef = useRef<string | null>(initialVersion);
 
@@ -122,13 +121,15 @@ export default function TapsClient({
         version?: string;
         maxLogCap?: number;
         logs?: TapLogEntry[];
+        cards?: CardRecord[];
       };
 
       if (useSinceVersion) {
         const sinceQuery = `&sinceVersion=${encodeURIComponent(lastVersionRef.current!)}`;
-        tapRes = await fetch(`/api/admin/taps?limit=25000${sinceQuery}&_t=${ts}&_r=${rand}`, {
-          cache: "no-store",
-        });
+        tapRes = await fetch(
+          `/api/admin/taps?limit=25000&includeCards=1${sinceQuery}&_t=${ts}&_r=${rand}`,
+          { cache: "no-store" }
+        );
         if (tapRes.status === 401) {
           window.location.replace("/admin/login");
           return;
@@ -142,6 +143,22 @@ export default function TapsClient({
           setMaxLogCap(tapData.maxLogCap);
         }
         if (tapData.unchanged === true) {
+          setFetchError(null);
+          return;
+        }
+        if (Array.isArray(tapData.cards)) {
+          lastVersionRef.current = tapData.version ?? null;
+          const incoming: TapLogEntry[] = (tapData.logs ?? []).sort(
+            (a: TapLogEntry, b: TapLogEntry) =>
+              new Date(b.tappedAt).getTime() - new Date(a.tappedAt).getTime()
+          );
+          setLogs(incoming);
+          setCards(tapData.cards);
+          try {
+            const nowIso = new Date().toISOString();
+            localStorage.setItem("admin_taps_last_seen", nowIso);
+            localStorage.setItem("admin_dashboard_last_visited", nowIso);
+          } catch {}
           setFetchError(null);
           return;
         }
@@ -222,7 +239,10 @@ export default function TapsClient({
       if (document.visibilityState === "visible") fetchData(true);
     }, 15000);
     const clockInterval = setInterval(() => {
-      if (document.visibilityState === "visible") setClockTick((t) => t + 1);
+      if (document.visibilityState === "visible") {
+        const nextToday = toDateInputValue(new Date());
+        setTodayKey((prev) => (prev === nextToday ? prev : nextToday));
+      }
     }, 30000);
 
     return () => {
@@ -284,27 +304,25 @@ export default function TapsClient({
   }, [validLogs, search, cardTypeMap]);
 
   const todayCount = useMemo(() => {
-    const todayYmd = toDateInputValue(new Date());
-    return storeFilteredLogs.filter((l) => toDateInputValue(new Date(l.tappedAt)) === todayYmd).length;
-  }, [storeFilteredLogs]);
+    return storeFilteredLogs.filter((l) => toDateInputValue(new Date(l.tappedAt)) === todayKey).length;
+  }, [storeFilteredLogs, todayKey]);
 
   const thisWeekCount = useMemo(() => {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 6);
     cutoff.setHours(0, 0, 0, 0);
     return storeFilteredLogs.filter((l) => new Date(l.tappedAt) >= cutoff).length;
-  }, [storeFilteredLogs]);
+  }, [storeFilteredLogs, todayKey]);
 
   const thisMonthCount = useMemo(() => {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 29);
     cutoff.setHours(0, 0, 0, 0);
     return storeFilteredLogs.filter((l) => new Date(l.tappedAt) >= cutoff).length;
-  }, [storeFilteredLogs]);
+  }, [storeFilteredLogs, todayKey]);
 
   const hariianPeriods = useMemo(() => {
     const now = new Date();
-    const todayYmd = toDateInputValue(now);
     const cutoff7 = new Date(now);
     cutoff7.setDate(now.getDate() - 6);
     cutoff7.setHours(0, 0, 0, 0);
@@ -318,13 +336,13 @@ export default function TapsClient({
 
     for (const entry of storeFilteredLogs) {
       const d = new Date(entry.tappedAt);
-      if (toDateInputValue(d) === todayYmd) today.push(entry);
+      if (toDateInputValue(d) === todayKey) today.push(entry);
       if (d >= cutoff7) last7.push(entry);
       if (d >= cutoff30) last30.push(entry);
     }
 
     return { today, last7, last30 };
-  }, [storeFilteredLogs]);
+  }, [storeFilteredLogs, todayKey]);
 
   const customDateEntries = useMemo(() => {
     if (!customDate) return [];
@@ -421,12 +439,12 @@ export default function TapsClient({
       );
   }, [activePeriodInfo.entries, cards, activeCardMap, cardTypeMap]);
 
-  const thisMonthKey = getMonthKey(new Date().toISOString());
+  const thisMonthKey = useMemo(() => todayKey.slice(0, 7), [todayKey]);
   const lastMonthKey = useMemo(() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - 1);
+    const [y, m] = todayKey.split("-").map(Number);
+    const d = new Date(y, m - 2, 1);
     return getMonthKey(d.toISOString());
-  }, []);
+  }, [todayKey]);
 
   const monthlyGroups = useMemo((): MonthGroup[] => {
     const map = new Map<
@@ -685,9 +703,9 @@ export default function TapsClient({
     return cards
       .filter((c) => !activeInPeriod.has(c.code) && matchesCardSearch(c))
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [cards, validLogs, sleepingPeriod, search]);
+  }, [cards, validLogs, sleepingPeriod, search, todayKey]);
 
-  const showData = mounted && !loading;
+  const showData = !loading;
 
   return (
     <div className="space-y-5">
@@ -702,7 +720,7 @@ export default function TapsClient({
             disabled={isUpdating}
             aria-label="Sinkronkan"
             title="Sinkronkan"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated text-xs font-medium text-ink shadow-card transition-colors hover:border-strong disabled:opacity-50 sm:w-auto sm:px-3.5"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated text-xs font-medium text-ink shadow-card transition-colors hover:border-strong disabled:opacity-50 sm:h-9 sm:w-auto sm:px-3.5"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isUpdating ? "animate-spin" : ""}`} aria-hidden="true" />
             <span className="hidden sm:inline">Sinkronkan</span>
@@ -741,7 +759,10 @@ export default function TapsClient({
                 <div className="text-[11px] font-medium uppercase tracking-wider text-subtle">
                   {chip.label}
                 </div>
-                <div className={`mt-1.5 text-xl font-semibold tabular-nums sm:text-2xl ${chip.accent}`}>
+                <div
+                  suppressHydrationWarning
+                  className={`mt-1.5 text-xl font-semibold tabular-nums sm:text-2xl ${chip.accent}`}
+                >
                   {showData ? chip.val.toLocaleString("id-ID") : "..."}
                 </div>
               </button>
@@ -841,7 +862,7 @@ export default function TapsClient({
               type="button"
               aria-label="Hapus pencarian"
               onClick={() => setSearch("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-muted hover:text-ink"
+              className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:text-ink"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -849,14 +870,9 @@ export default function TapsClient({
         </div>
 
         {activeTab === "harian" && (
-          <div className="relative flex shrink-0 items-center">
-            <button
-              type="button"
-              onClick={() => {
-                if (datePickerRef.current?.showPicker) datePickerRef.current.showPicker();
-                else datePickerRef.current?.focus();
-              }}
-              className={`inline-flex h-[42px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold shadow-card transition-colors ${
+          <div className="flex shrink-0 items-center">
+            <div
+              className={`relative inline-flex h-[44px] items-center gap-1.5 overflow-hidden rounded-xl border px-3 text-xs font-semibold shadow-card transition-colors focus-within:border-indigo-500/70 focus-within:ring-2 focus-within:ring-indigo-500/20 ${
                 customDate
                   ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
                   : "border-hairline bg-surface text-ink hover:border-strong"
@@ -871,23 +887,22 @@ export default function TapsClient({
                   <span className="hidden sm:inline">Pilih Tanggal</span>
                 </>
               )}
-            </button>
-            <input
-              ref={datePickerRef}
-              type="date"
-              aria-label="Pilih tanggal riwayat tap"
-              value={customDate}
-              min={mounted && earliestAssignedDate ? toDateInputValue(earliestAssignedDate) : undefined}
-              max={mounted ? toDateInputValue(new Date()) : undefined}
-              onChange={(e) => {
-                setCustomDate(e.target.value);
-                if (e.target.value) {
-                  setDailyMode("custom");
-                  setTapDisplayLimit(10);
-                }
-              }}
-              className="pointer-events-none absolute inset-0 opacity-0"
-            />
+              <input
+                type="date"
+                aria-label="Pilih tanggal riwayat tap"
+                value={customDate}
+                min={mounted && earliestAssignedDate ? toDateInputValue(earliestAssignedDate) : undefined}
+                max={mounted ? todayKey : undefined}
+                onChange={(e) => {
+                  setCustomDate(e.target.value);
+                  if (e.target.value) {
+                    setDailyMode("custom");
+                    setTapDisplayLimit(10);
+                  }
+                }}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </div>
             {customDate && (
               <button
                 type="button"
@@ -896,7 +911,7 @@ export default function TapsClient({
                   setCustomDate("");
                   setDailyMode("today");
                 }}
-                className="ml-1.5 inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl border border-hairline bg-surface text-subtle shadow-card transition-colors hover:border-strong hover:text-ink"
+                className="ml-1.5 inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-hairline bg-surface text-subtle shadow-card transition-colors hover:border-strong hover:text-ink"
                 title="Hapus filter tanggal"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -970,7 +985,7 @@ export default function TapsClient({
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-          className="fixed bottom-24 right-4 z-40 flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-elevated text-ink shadow-xl transition-colors hover:border-white/25 md:bottom-6"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-hairline bg-elevated text-ink shadow-xl transition-colors hover:border-white/25 md:bottom-6"
           aria-label="Kembali ke atas"
         >
           <ArrowUp className="h-4 w-4" />

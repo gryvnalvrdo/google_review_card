@@ -174,20 +174,28 @@ export function buildHourChartData(allHourCounts: number[], activeHour: number |
   });
 }
 
+export function buildDailyCountMap(logs: TapLogEntry[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const l of logs) {
+    const d = new Date(l.tappedAt);
+    if (Number.isNaN(d.getTime())) continue;
+    const key = toDateInputValue(d);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export function buildDailyTrend7(logs: TapLogEntry[]): ChartBarItem[] {
+  const dailyCounts = buildDailyCountMap(logs);
   const days: ChartBarItem[] = [];
   const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
     d.setHours(0, 0, 0, 0);
-    const next = new Date(d);
-    next.setDate(next.getDate() + 1);
 
-    const count = logs.filter((l) => {
-      const t = new Date(l.tappedAt);
-      return t >= d && t < next;
-    }).length;
+    const dateKey = toDateInputValue(d);
+    const count = dailyCounts.get(dateKey) ?? 0;
 
     const dayName = i === 0 ? "Hari ini" : dayNames[d.getDay()];
     const dateStr = d.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
@@ -204,25 +212,22 @@ export function buildDailyTrend7(logs: TapLogEntry[]): ChartBarItem[] {
       value: count,
       highlight: i === 0,
       tooltip: `${fullDate}: ${count} tap`,
-      dateKey: toDateInputValue(d),
+      dateKey,
     });
   }
   return days;
 }
 
 export function buildDailyTrend30(logs: TapLogEntry[]): ChartBarItem[] {
+  const dailyCounts = buildDailyCountMap(logs);
   const days: ChartBarItem[] = [];
   for (let i = 29; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
     d.setHours(0, 0, 0, 0);
-    const next = new Date(d);
-    next.setDate(next.getDate() + 1);
 
-    const count = logs.filter((l) => {
-      const t = new Date(l.tappedAt);
-      return t >= d && t < next;
-    }).length;
+    const dateKey = toDateInputValue(d);
+    const count = dailyCounts.get(dateKey) ?? 0;
 
     const dateStr = d.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
     let label = "";
@@ -242,7 +247,7 @@ export function buildDailyTrend30(logs: TapLogEntry[]): ChartBarItem[] {
       value: count,
       highlight: i === 0,
       tooltip: `${fullDate}: ${count} tap`,
-      dateKey: toDateInputValue(d),
+      dateKey,
     });
   }
   return days;
@@ -257,6 +262,7 @@ export function buildCustomDailyTrend(
   const end = parseDateSafe(customEndDate);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return [];
 
+  const dailyCounts = buildDailyCountMap(logs);
   const days: ChartBarItem[] = [];
   const current = new Date(start);
   current.setHours(0, 0, 0, 0);
@@ -266,13 +272,8 @@ export function buildCustomDailyTrend(
   let stepCount = 0;
   while (current <= endLimit && stepCount < 90) {
     const d = new Date(current);
-    const next = new Date(d);
-    next.setDate(next.getDate() + 1);
-
-    const count = logs.filter((l) => {
-      const t = new Date(l.tappedAt);
-      return t >= d && t < next;
-    }).length;
+    const dateKey = toDateInputValue(d);
+    const count = dailyCounts.get(dateKey) ?? 0;
 
     const dateStr = d.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
     const fullDate = d.toLocaleDateString("id-ID", {
@@ -287,7 +288,7 @@ export function buildCustomDailyTrend(
       value: count,
       highlight: false,
       tooltip: `${fullDate}: ${count} tap`,
-      dateKey: toDateInputValue(d),
+      dateKey,
     });
 
     current.setDate(current.getDate() + 1);

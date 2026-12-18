@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { createClient } from "@vercel/kv";
 
 export type TapLogEntry = {
@@ -38,15 +39,17 @@ export type CardRecord = {
 const KEY_PREFIX = "card:";
 const TAP_PREFIX = "tap:";
 const TAP_RESET_PREFIX = "tap_reset:";
+const TAP_DEDUP_PREFIX = "tap_dedup:";
 const TAP_VERSION_KEY = "tap:_version";
 const INDEX_KEY = "card:_index";
+const ALIAS_KEY = "card:_alias";
 const STOK_INDEX = "stok:_index";
 const STOK_TIMED = "stok:_timed";
 const TAP_LOG_KEY = "tap_log";
 const TAP_LOG_MAX = 25000;
 const RAW_CHUNK_SIZE = 5000;
 export const TAP_LOG_LIMIT = TAP_LOG_MAX;
-const RESERVED_CARD_CODES = new Set(["_index", "_version", "_timed"]);
+const RESERVED_CARD_CODES = new Set(["_index", "_version", "_timed", "_alias"]);
 
 export function isReservedCardCode(code: string): boolean {
   return RESERVED_CARD_CODES.has((code || "").trim().toLowerCase());
@@ -56,8 +59,10 @@ const kvUrl = process.env.KV_REST_API_URL || process.env.KV_REST_API_URL_KV_REST
 const kvToken = process.env.KV_REST_API_TOKEN || process.env.KV_REST_API_URL_KV_REST_API_TOKEN;
 
 const memoryStore = new Map<string, CardRecord>();
+const aliasMemoryStore = new Map<string, string>();
 const tapStore = new Map<string, number>();
 const tapResetStore = new Map<string, number>();
+const tapDedupStore = new Map<string, number>();
 const stokStore = new Map<string, number>();
 const tapLogStore: TapLogEntry[] = [];
 let memoryTapVersion = 1;
@@ -69,7 +74,20 @@ const rawVercelKv = hasKv
   ? createClient({ url: kvUrl!, token: kvToken!, automaticDeserialization: false })
   : null;
 
-if (!hasKv && memoryStore.size === 0) {
+function isProductionWithoutMemoryOverride(): boolean {
+  if (process.env.VERCEL_ENV === "production") {
+    return process.env.ALLOW_LOCAL_MEMORY_FALLBACK !== "1";
+  }
+  return process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_MEMORY_FALLBACK !== "1";
+}
+
+function assertKvReady(): void {
+  if (!hasKv && isProductionWithoutMemoryOverride()) {
+    throw new Error("KV_REST_API_URL dan KV_REST_API_TOKEN belum dikonfigurasi pada environment produksi.");
+  }
+}
+
+if (!hasKv && process.env.NODE_ENV !== "production" && memoryStore.size === 0) {
   const sampleStores = [
     { code: "KPK01", name: "Kopi Kenangan Senopati" },
     { code: "JJR02", name: "Janji Jiwa Roastery Tebet" },
@@ -89,6 +107,7 @@ if (!hasKv && memoryStore.size === 0) {
       price: 150000,
       cost: 25000,
     });
+    aliasMemoryStore.set(s.code.toLowerCase(), s.code);
   }
 
   const now = Date.now();
@@ -141,57 +160,136 @@ function parseTapEntry(item: unknown): TapLogEntry | null {
 
 async function readRawTapLogChunks(maxItems: number): Promise<string[]> {
   if (!rawVercelKv) return [];
-  const target = Math.min(maxItems, TAP_LOG_MAX);
-  const all: string[] = [];
+  const totalLen = await rawVercelKv.llen(TAP_LOG_KEY).catch(() => maxItems);
+  const target = Math.min(totalLen || 0, maxItems, TAP_LOG_MAX);
+  if (target <= 0) return [];
+
+  const ranges: { start: number; end: number }[] = [];
   for (let offset = 0; offset < target; offset += RAW_CHUNK_SIZE) {
-    const end = Math.min(offset + RAW_CHUNK_SIZE - 1, target - 1);
-    const chunk = await rawVercelKv.lrange<string>(TAP_LOG_KEY, offset, end);
-    if (!chunk || chunk.length === 0) break;
+    ranges.push({
+      start: offset,
+      end: Math.min(offset + RAW_CHUNK_SIZE - 1, target - 1),
+    });
+  }
+
+  const chunkResults = await Promise.all(
+    ranges.map((r) => rawVercelKv.lrange<string>(TAP_LOG_KEY, r.start, r.end))
+  );
+
+  const all: string[] = [];
+  for (const chunk of chunkResults) {
+    if (!chunk || chunk.length === 0) continue;
     for (const item of chunk) {
       all.push(typeof item === "string" ? item : JSON.stringify(item));
     }
-    const expected = end - offset + 1;
-    if (chunk.length < expected) break;
   }
   return all;
 }
 
+function cacheCardRecord(record: CardRecord): void {
+  lastKnownCards.set(record.code, record);
+  lastKnownCards.set(record.code.toLowerCase(), record);
+}
+
 export async function getCard(code: string): Promise<CardRecord | null> {
-  const normalized = (code || "").trim();
-  if (!normalized) return null;
+  assertKvReady();
+  const trimmed = (code || "").trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  const upper = trimmed.toUpperCase();
+  const candidates = Array.from(new Set([trimmed, lower, upper]));
 
   if (hasKv && vercelKv) {
     try {
-      const data = await retryOrThrow(() =>
-        vercelKv!.get<CardRecord>(KEY_PREFIX + normalized)
-      );
-      if (data) {
-        lastKnownCards.set(normalized, data);
-        return data;
+      const pipe = vercelKv.pipeline();
+      for (const cand of candidates) {
+        pipe.get<CardRecord>(KEY_PREFIX + cand);
       }
-      lastKnownCards.delete(normalized);
+      pipe.hget<string>(ALIAS_KEY, lower);
+      const results = await retryOrThrow(() => pipe.exec());
+
+      for (let i = 0; i < candidates.length; i++) {
+        const hit = results?.[i] as CardRecord | null | undefined;
+        if (hit && hit.code) {
+          cacheCardRecord(hit);
+          return hit;
+        }
+      }
+
+      const aliasCode = results?.[candidates.length] as string | null | undefined;
+      if (aliasCode && typeof aliasCode === "string" && !candidates.includes(aliasCode)) {
+        const aliased = await retryOrThrow(() => vercelKv!.get<CardRecord>(KEY_PREFIX + aliasCode));
+        if (aliased && aliased.code) {
+          cacheCardRecord(aliased);
+          return aliased;
+        }
+      }
+
+      lastKnownCards.delete(trimmed);
+      lastKnownCards.delete(lower);
       return null;
     } catch (err) {
-      const fallback = lastKnownCards.get(normalized);
+      const fallback =
+        lastKnownCards.get(trimmed) || lastKnownCards.get(lower) || lastKnownCards.get(upper);
       if (fallback) {
-        console.warn("KV fetch error, using last known card for code=" + normalized, err);
+        console.warn("KV fetch error, using last known card for code=" + trimmed, err);
         return fallback;
       }
       throw err;
     }
   }
 
-  return memoryStore.get(normalized) ?? null;
+  const direct = memoryStore.get(trimmed);
+  if (direct) return direct;
+  const aliasedKey = aliasMemoryStore.get(lower);
+  if (aliasedKey) {
+    const aliasedRecord = memoryStore.get(aliasedKey);
+    if (aliasedRecord) return aliasedRecord;
+  }
+  for (const rec of memoryStore.values()) {
+    if (rec.code.toLowerCase() === lower) {
+      aliasMemoryStore.set(lower, rec.code);
+      return rec;
+    }
+  }
+  return null;
+}
+
+export async function findCardCaseInsensitive(code: string): Promise<CardRecord | null> {
+  assertKvReady();
+  const trimmed = (code || "").trim();
+  if (!trimmed) return null;
+
+  const fastHit = await getCard(trimmed);
+  if (fastHit) return fastHit;
+
+  if (hasKv && vercelKv) {
+    const lower = trimmed.toLowerCase();
+    const indexCodes = await vercelKv.smembers<string[]>(INDEX_KEY).catch(() => []);
+    const matched = (indexCodes ?? []).find((c) => c.toLowerCase() === lower);
+    if (matched) {
+      const data = await vercelKv.get<CardRecord>(KEY_PREFIX + matched);
+      if (data) {
+        cacheCardRecord(data);
+        vercelKv.hset(ALIAS_KEY, { [lower]: matched }).catch(() => {});
+        return data;
+      }
+    }
+  }
+
+  return null;
 }
 
 export async function setCard(record: CardRecord): Promise<void> {
-  lastKnownCards.set(record.code, record);
+  assertKvReady();
+  cacheCardRecord(record);
 
   if (hasKv && vercelKv) {
     await retryOrThrow(async () => {
       const pipe = vercelKv!.pipeline();
       pipe.set(KEY_PREFIX + record.code, record);
       pipe.sadd(INDEX_KEY, record.code);
+      pipe.hset(ALIAS_KEY, { [record.code.toLowerCase()]: record.code });
       pipe.incr(TAP_VERSION_KEY);
       await pipe.exec();
     });
@@ -199,9 +297,11 @@ export async function setCard(record: CardRecord): Promise<void> {
   }
   memoryTapVersion += 1;
   memoryStore.set(record.code, record);
+  aliasMemoryStore.set(record.code.toLowerCase(), record.code);
 }
 
 export async function getTapVersion(): Promise<string> {
+  assertKvReady();
   if (hasKv && vercelKv) {
     const v = await vercelKv.get<number | string>(TAP_VERSION_KEY).catch(() => null);
     return v !== null && v !== undefined ? String(v) : "0";
@@ -209,7 +309,41 @@ export async function getTapVersion(): Promise<string> {
   return String(memoryTapVersion);
 }
 
+export async function tryAcquireTapDedup(
+  code: string,
+  fingerprint: string,
+  ttlSeconds = 5
+): Promise<boolean> {
+  assertKvReady();
+  const hash = crypto
+    .createHash("sha256")
+    .update(`${code.toLowerCase()}|${fingerprint}`)
+    .digest("hex")
+    .slice(0, 16);
+
+  if (hasKv && vercelKv) {
+    const res = await vercelKv
+      .set<number>(TAP_DEDUP_PREFIX + hash, 1, { nx: true, ex: ttlSeconds })
+      .catch(() => "OK" as const);
+    return res === "OK";
+  }
+
+  const now = Date.now();
+  if (tapDedupStore.size > 1000) {
+    for (const [k, exp] of tapDedupStore.entries()) {
+      if (exp <= now) tapDedupStore.delete(k);
+    }
+  }
+  const existingExp = tapDedupStore.get(hash);
+  if (existingExp && existingExp > now) {
+    return false;
+  }
+  tapDedupStore.set(hash, now + ttlSeconds * 1000);
+  return true;
+}
+
 export async function recordTap(entry: TapLogEntry): Promise<void> {
+  assertKvReady();
   if (hasKv && vercelKv) {
     await retryOrThrow(async () => {
       const pipe = vercelKv!.pipeline();
@@ -231,8 +365,9 @@ export async function recordTap(entry: TapLogEntry): Promise<void> {
 }
 
 export async function resetCardTaps(code: string): Promise<void> {
+  assertKvReady();
   const resetTs = Date.now();
-  if (hasKv && vercelKv && rawVercelKv) {
+  if (hasKv && vercelKv) {
     await retryOrThrow(async () => {
       const pipe = vercelKv!.pipeline();
       pipe.del(TAP_PREFIX + code);
@@ -240,33 +375,6 @@ export async function resetCardTaps(code: string): Promise<void> {
       pipe.incr(TAP_VERSION_KEY);
       await pipe.exec();
     });
-
-    try {
-      const rawItems = await readRawTapLogChunks(TAP_LOG_MAX);
-      if (rawItems.length > 0) {
-        const toRemoveSet = new Set<string>();
-        for (const rawItem of rawItems) {
-          const parsed = parseTapEntry(rawItem);
-          if (!parsed || parsed.code !== code) continue;
-          const ts = new Date(parsed.tappedAt).getTime();
-          if (Number.isNaN(ts) || ts <= resetTs) {
-            toRemoveSet.add(rawItem);
-          }
-        }
-        const toRemove = Array.from(toRemoveSet);
-        const BATCH = 200;
-        for (let i = 0; i < toRemove.length; i += BATCH) {
-          const slice = toRemove.slice(i, i + BATCH);
-          const pipe = rawVercelKv.pipeline();
-          for (const item of slice) {
-            pipe.lrem(TAP_LOG_KEY, 0, item);
-          }
-          await pipe.exec();
-        }
-      }
-    } catch (e) {
-      console.error("Gagal membersihkan entri tap_log lama untuk kode", code, e);
-    }
     return;
   }
 
@@ -281,14 +389,17 @@ export async function resetCardTaps(code: string): Promise<void> {
 }
 
 export async function deleteCard(code: string): Promise<void> {
+  assertKvReady();
   lastKnownCards.delete(code);
-  await resetCardTaps(code);
+  lastKnownCards.delete(code.toLowerCase());
   if (hasKv && vercelKv) {
     await retryOrThrow(async () => {
       const pipe = vercelKv!.pipeline();
       pipe.del(KEY_PREFIX + code);
+      pipe.del(TAP_PREFIX + code);
       pipe.del(TAP_RESET_PREFIX + code);
       pipe.srem(INDEX_KEY, code);
+      pipe.hdel(ALIAS_KEY, code.toLowerCase());
       pipe.incr(TAP_VERSION_KEY);
       await pipe.exec();
     });
@@ -296,10 +407,18 @@ export async function deleteCard(code: string): Promise<void> {
   }
   memoryTapVersion += 1;
   memoryStore.delete(code);
+  aliasMemoryStore.delete(code.toLowerCase());
+  tapStore.delete(code);
   tapResetStore.delete(code);
+  for (let i = tapLogStore.length - 1; i >= 0; i--) {
+    if (tapLogStore[i].code === code) {
+      tapLogStore.splice(i, 1);
+    }
+  }
 }
 
 export async function incrementTapCount(code: string): Promise<void> {
+  assertKvReady();
   if (hasKv && vercelKv) {
     await retryOrThrow(async () => {
       const pipe = vercelKv!.pipeline();
@@ -314,6 +433,7 @@ export async function incrementTapCount(code: string): Promise<void> {
 }
 
 export async function addTapLog(entry: TapLogEntry): Promise<void> {
+  assertKvReady();
   if (hasKv && vercelKv) {
     await retryOrThrow(async () => {
       const pipe = vercelKv!.pipeline();
@@ -329,7 +449,17 @@ export async function addTapLog(entry: TapLogEntry): Promise<void> {
   if (tapLogStore.length > TAP_LOG_MAX) tapLogStore.splice(TAP_LOG_MAX);
 }
 
+export async function listActiveCardCodes(): Promise<string[]> {
+  assertKvReady();
+  if (hasKv && vercelKv) {
+    const codes = await vercelKv.smembers<string[]>(INDEX_KEY);
+    return codes ?? [];
+  }
+  return Array.from(memoryStore.keys());
+}
+
 export async function listCards(): Promise<(CardRecord & { tapCount: number })[]> {
+  assertKvReady();
   if (hasKv && vercelKv) {
     const codes = await vercelKv.smembers<string[]>(INDEX_KEY);
     if (!codes || codes.length === 0) return [];
@@ -357,7 +487,7 @@ export async function listCards(): Promise<(CardRecord & { tapCount: number })[]
 
     for (const r of records) {
       if (r && r.code) {
-        lastKnownCards.set(r.code, r);
+        cacheCardRecord(r);
       }
     }
 
@@ -403,6 +533,7 @@ async function syncLegacyKvStok(): Promise<void> {
 }
 
 export async function addStokCodes(codes: string[]): Promise<void> {
+  assertKvReady();
   if (codes.length === 0) return;
   const now = Date.now();
   if (hasKv && vercelKv) {
@@ -419,17 +550,32 @@ export async function addStokCodes(codes: string[]): Promise<void> {
 }
 
 export async function removeStokCode(code: string): Promise<void> {
+  assertKvReady();
+  const trimmed = (code || "").trim();
+  const lower = trimmed.toLowerCase();
+  if (!lower) return;
+
   if (hasKv && vercelKv) {
+    const current = await listStokCodes().catch(() => []);
+    const targets = Array.from(
+      new Set([trimmed, ...current.filter((c) => c.toLowerCase() === lower)])
+    );
+    if (targets.length === 0) return;
     await Promise.all([
-      vercelKv.zrem(STOK_TIMED, code),
-      vercelKv.srem(STOK_INDEX, code),
+      vercelKv.zrem(STOK_TIMED, ...targets),
+      vercelKv.srem(STOK_INDEX, ...targets),
     ]);
     return;
   }
-  stokStore.delete(code);
+  for (const key of Array.from(stokStore.keys())) {
+    if (key.toLowerCase() === lower) {
+      stokStore.delete(key);
+    }
+  }
 }
 
 export async function listStokCodes(): Promise<string[]> {
+  assertKvReady();
   if (hasKv && vercelKv) {
     if (!legacyStokSynced) {
       const [legacyMembers, timedMembers] = await Promise.all([
@@ -453,6 +599,7 @@ export async function listStokCodes(): Promise<string[]> {
 }
 
 export async function clearStok(): Promise<void> {
+  assertKvReady();
   if (hasKv && vercelKv) {
     await Promise.all([vercelKv.del(STOK_TIMED), vercelKv.del(STOK_INDEX)]);
     return;
@@ -461,6 +608,7 @@ export async function clearStok(): Promise<void> {
 }
 
 export async function getStokCount(): Promise<number> {
+  assertKvReady();
   if (hasKv && vercelKv) {
     await syncLegacyKvStok();
     const n = await vercelKv.zcard(STOK_TIMED);
@@ -470,6 +618,7 @@ export async function getStokCount(): Promise<number> {
 }
 
 export async function getTapLogs(limit = 50): Promise<TapLogEntry[]> {
+  assertKvReady();
   if (hasKv && vercelKv && rawVercelKv) {
     const activeMetaPromise = vercelKv
       .smembers<string[]>(INDEX_KEY)

@@ -58,18 +58,19 @@ export default function LoginPage() {
               <div className="relative">
                 <input
                   id="password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
                   placeholder="Masukkan password..."
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
                   required
-                  autoFocus
-                  className="min-h-[44px] w-full rounded-xl border border-hairline bg-elevated/70 py-2.5 pl-3.5 pr-11 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
+                  className="min-h-[44px] w-full rounded-xl border border-hairline bg-elevated/70 py-2.5 pl-3.5 pr-12 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-muted transition-colors hover:text-ink"
+                  className="absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition-colors hover:text-ink"
                   title={showPassword ? "Sembunyikan password" : "Tampilkan password"}
                   aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
                 >

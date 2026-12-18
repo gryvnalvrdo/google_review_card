@@ -8,6 +8,14 @@ interface QRScannerProps {
   onClose: () => void;
 }
 
+type BarcodeDetectorInstance = {
+  detect: (src: HTMLCanvasElement | HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
+};
+
+type ZxingReaderInstance = {
+  decodeFromCanvas: (canvas: HTMLCanvasElement) => Promise<{ getText: () => string } | null>;
+};
+
 function extractCode(text: string): string {
   const trimmed = text.trim();
   const cMatch = trimmed.match(/\/c\/([a-zA-Z0-9_-]+)/i);
@@ -113,8 +121,14 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
   const streamRef = useRef<MediaStream | null>(null);
   const activeTrackRef = useRef<MediaStreamTrack | null>(null);
   const animFrameRef = useRef<number | null>(null);
-  const isStoppedRef = useRef(false);
+  const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const detectorRef = useRef<BarcodeDetectorInstance | null>(null);
+  const detectorDisabledRef = useRef(false);
+  const zxingReaderRef = useRef<ZxingReaderInstance | null>(null);
+  const isStoppedRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const cameraSessionRef = useRef(0);
 
   const showToast = useCallback((msg: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -126,6 +140,11 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
 
   const stopStream = useCallback(() => {
     isStoppedRef.current = true;
+    cameraSessionRef.current += 1;
+    if (scanTimerRef.current) {
+      clearTimeout(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
       animFrameRef.current = null;
@@ -136,6 +155,33 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
     }
     activeTrackRef.current = null;
     setTorchOn(false);
+  }, []);
+
+  const getDetector = useCallback((): BarcodeDetectorInstance | null => {
+    if (detectorDisabledRef.current) return null;
+    if (detectorRef.current) return detectorRef.current;
+    if (typeof window !== "undefined" && "BarcodeDetector" in window) {
+      try {
+        const Ctor = (
+          window as unknown as {
+            BarcodeDetector: new (opts: { formats: string[] }) => BarcodeDetectorInstance;
+          }
+        ).BarcodeDetector;
+        detectorRef.current = new Ctor({ formats: ["qr_code"] });
+        return detectorRef.current;
+      } catch {
+        detectorDisabledRef.current = true;
+      }
+    }
+    return null;
+  }, []);
+
+  const getZxingReader = useCallback(async (): Promise<ZxingReaderInstance> => {
+    if (!zxingReaderRef.current) {
+      const { BrowserQRCodeReader } = await import("@zxing/browser");
+      zxingReaderRef.current = new BrowserQRCodeReader() as unknown as ZxingReaderInstance;
+    }
+    return zxingReaderRef.current;
   }, []);
 
   const handleFoundCode = useCallback(
@@ -155,36 +201,39 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
       stopStream();
 
       setTimeout(() => {
-        onScan(code);
+        if (isMountedRef.current) {
+          onScan(code);
+        }
       }, 360);
     },
     [onScan, stopStream]
   );
 
-  const decodeCanvas = useCallback(async (canvas: HTMLCanvasElement): Promise<string | null> => {
-    if (typeof window !== "undefined" && "BarcodeDetector" in window) {
-      try {
-        const detector = new (window as unknown as {
-          BarcodeDetector: new (opts: { formats: string[] }) => {
-            detect: (src: HTMLCanvasElement | HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
-          };
-        }).BarcodeDetector({ formats: ["qr_code"] });
-        const barcodes = await detector.detect(canvas);
-        if (barcodes.length > 0 && barcodes[0].rawValue) {
-          return barcodes[0].rawValue;
+  const decodeCanvas = useCallback(
+    async (canvas: HTMLCanvasElement): Promise<string | null> => {
+      const detector = getDetector();
+      if (detector) {
+        try {
+          const barcodes = await detector.detect(canvas);
+          if (barcodes.length > 0 && barcodes[0].rawValue) {
+            return barcodes[0].rawValue;
+          }
+        } catch {
+          detectorDisabledRef.current = true;
+          detectorRef.current = null;
         }
+      }
+
+      try {
+        const reader = await getZxingReader();
+        const result = await reader.decodeFromCanvas(canvas);
+        if (result) return result.getText();
       } catch {}
-    }
 
-    try {
-      const { BrowserQRCodeReader } = await import("@zxing/browser");
-      const reader = new BrowserQRCodeReader();
-      const result = await reader.decodeFromCanvas(canvas);
-      if (result) return result.getText();
-    } catch {}
-
-    return null;
-  }, []);
+      return null;
+    },
+    [getDetector, getZxingReader]
+  );
 
   const startScanningLoop = useCallback(() => {
     const video = videoRef.current;
@@ -197,41 +246,42 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
     let isProcessing = false;
 
     const scanFrame = async () => {
-      if (isStoppedRef.current) return;
+      if (isStoppedRef.current || !isMountedRef.current) return;
 
       if (video.readyState >= video.HAVE_CURRENT_DATA && !isProcessing) {
         isProcessing = true;
 
         try {
-          const w = video.videoWidth || 640;
-          const h = video.videoHeight || 480;
-
-          if (canvas.width !== w || canvas.height !== h) {
-            canvas.width = w;
-            canvas.height = h;
-          }
-
-          ctx.drawImage(video, 0, 0, w, h);
-
-          if (typeof window !== "undefined" && "BarcodeDetector" in window) {
+          const detector = getDetector();
+          if (detector) {
             try {
-              const detector = new (window as unknown as {
-                BarcodeDetector: new (opts: { formats: string[] }) => {
-                  detect: (src: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
-                };
-              }).BarcodeDetector({ formats: ["qr_code"] });
               const barcodes = await detector.detect(video);
               if (barcodes.length > 0 && barcodes[0].rawValue) {
                 handleFoundCode(barcodes[0].rawValue);
                 return;
               }
-            } catch {}
+            } catch {
+              detectorDisabledRef.current = true;
+              detectorRef.current = null;
+            }
           }
 
-          const decoded = await decodeCanvas(canvas);
-          if (decoded) {
-            handleFoundCode(decoded);
-            return;
+          if (!getDetector()) {
+            const w = video.videoWidth || 640;
+            const h = video.videoHeight || 480;
+            if (canvas.width !== w || canvas.height !== h) {
+              canvas.width = w;
+              canvas.height = h;
+            }
+            ctx.drawImage(video, 0, 0, w, h);
+            try {
+              const reader = await getZxingReader();
+              const result = await reader.decodeFromCanvas(canvas);
+              if (result) {
+                handleFoundCode(result.getText());
+                return;
+              }
+            } catch {}
           }
         } catch {
         } finally {
@@ -239,9 +289,9 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
         }
       }
 
-      if (!isStoppedRef.current) {
-        setTimeout(() => {
-          if (!isStoppedRef.current) {
+      if (!isStoppedRef.current && isMountedRef.current) {
+        scanTimerRef.current = setTimeout(() => {
+          if (!isStoppedRef.current && isMountedRef.current) {
             animFrameRef.current = requestAnimationFrame(scanFrame);
           }
         }, 80);
@@ -249,12 +299,13 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
     };
 
     animFrameRef.current = requestAnimationFrame(scanFrame);
-  }, [decodeCanvas, handleFoundCode]);
+  }, [getDetector, getZxingReader, handleFoundCode]);
 
   const startCamera = useCallback(
     async (preferredId?: string) => {
       stopStream();
       isStoppedRef.current = false;
+      const sessionId = ++cameraSessionRef.current;
       setLoading(true);
       setError(null);
       setScannedSuccess(false);
@@ -272,6 +323,7 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
         if (!targetId && typeof navigator !== "undefined" && navigator.mediaDevices?.enumerateDevices) {
           try {
             const all = await navigator.mediaDevices.enumerateDevices();
+            if (!isMountedRef.current || sessionId !== cameraSessionRef.current) return;
             const vInputs = all.filter((d) => d.kind === "videoinput");
             if (vInputs.length > 0) {
               setDevices(vInputs);
@@ -303,6 +355,7 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
                 },
           });
         } catch (firstErr) {
+          if (!isMountedRef.current || sessionId !== cameraSessionRef.current) return;
           if (targetId) {
             stream = await navigator.mediaDevices.getUserMedia({
               audio: false,
@@ -316,6 +369,11 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
           } else {
             throw firstErr;
           }
+        }
+
+        if (!isMountedRef.current || sessionId !== cameraSessionRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
         }
 
         streamRef.current = stream;
@@ -342,14 +400,27 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
           } catch {}
         }
 
+        if (!isMountedRef.current || sessionId !== cameraSessionRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+          activeTrackRef.current = null;
+          return;
+        }
+
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.setAttribute("playsinline", "true");
           await videoRef.current.play();
         }
 
+        if (!isMountedRef.current || sessionId !== cameraSessionRef.current) {
+          stopStream();
+          return;
+        }
+
         try {
           const allDevices = await navigator.mediaDevices.enumerateDevices();
+          if (!isMountedRef.current || sessionId !== cameraSessionRef.current) return;
           const videoInputs = allDevices.filter((d) => d.kind === "videoinput");
           setDevices(videoInputs);
           const actualId = track ? track.getSettings().deviceId : targetId;
@@ -361,6 +432,7 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
         setLoading(false);
         startScanningLoop();
       } catch (err: unknown) {
+        if (!isMountedRef.current || sessionId !== cameraSessionRef.current) return;
         setLoading(false);
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes("Permission") || msg.includes("NotAllowed")) {
@@ -447,15 +519,34 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
   }, [devices, selectedDeviceId, showToast, startCamera]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     startCamera();
     return () => {
+      isMountedRef.current = false;
       stopStream();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, [startCamera, stopStream]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        stopStream();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, stopStream]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+      onClick={() => {
+        stopStream();
+        onClose();
+      }}
+    >
       <canvas ref={canvasRef} className="hidden" />
       <input
         type="file"
@@ -465,14 +556,22 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
         onChange={handleFileUpload}
       />
 
-      <div className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="qr-scanner-title"
+        onClick={(e) => e.stopPropagation()}
+        className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-elevated text-indigo-400">
-              <Camera className="h-4 w-4" strokeWidth={2} />
+              <Camera className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-ink">Scan QR Kartu Fisik</h3>
+              <h3 id="qr-scanner-title" className="text-sm font-semibold text-ink">
+                Scan QR Kartu Fisik
+              </h3>
               <p className="text-xs text-subtle">Arahkan kamera ke QR pada kartu</p>
             </div>
           </div>
@@ -483,9 +582,9 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
               stopStream();
               onClose();
             }}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-subtle transition-colors hover:text-ink"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-subtle transition-colors hover:text-ink"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Tutup</span>
           </button>
         </div>
@@ -494,15 +593,15 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
           {error ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-400">
-                <CameraOff className="h-6 w-6" />
+                <CameraOff className="h-6 w-6" aria-hidden="true" />
               </div>
               <p className="max-w-xs text-xs leading-relaxed text-rose-300">{error}</p>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-indigo-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-indigo-500"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-indigo-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-indigo-500"
               >
-                <Upload className="h-4 w-4" />
+                <Upload className="h-4 w-4" aria-hidden="true" />
                 <span>Pilih Foto QR dari Galeri</span>
               </button>
             </div>
@@ -529,7 +628,7 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
 
                   {scannedSuccess && (
                     <div className="absolute inset-0 flex items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-300">
-                      <CheckCircle2 className="h-12 w-12" strokeWidth={2} />
+                      <CheckCircle2 className="h-12 w-12" strokeWidth={2} aria-hidden="true" />
                     </div>
                   )}
                 </div>
@@ -540,14 +639,15 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
                   <button
                     type="button"
                     onClick={toggleTorch}
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl border backdrop-blur-md transition-colors ${
+                    aria-label={torchOn ? "Matikan lampu kamera" : "Nyalakan lampu kamera"}
+                    className={`flex h-11 w-11 items-center justify-center rounded-xl border backdrop-blur-md transition-colors ${
                       torchOn
                         ? "border-amber-400 bg-amber-500/25 text-amber-300"
                         : "border-white/20 bg-black/60 text-white"
                     }`}
                     title={torchOn ? "Matikan Lampu" : "Nyalakan Lampu"}
                   >
-                    <Zap className="h-4 w-4" />
+                    <Zap className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
 
@@ -555,16 +655,21 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
                   <button
                     type="button"
                     onClick={switchCamera}
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-black/80"
+                    aria-label="Ganti lensa kamera"
+                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/20 bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-black/80"
                     title="Ganti Lensa & Simpan sebagai Default"
                   >
-                    <SwitchCamera className="h-4 w-4" />
+                    <SwitchCamera className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
 
               {toastMsg && (
-                <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-500/30 bg-surface/95 px-3.5 py-1.5 text-xs font-medium text-emerald-300 shadow-lg">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-500/30 bg-surface/95 px-3.5 py-1.5 text-xs font-medium text-emerald-300 shadow-lg"
+                >
                   {toastMsg}
                 </div>
               )}
@@ -588,9 +693,9 @@ export default function QRScanner({ onScan, onClose }: QRScannerProps) {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-ink transition-colors hover:border-white/20"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-ink transition-colors hover:border-white/20"
             >
-              <Upload className="h-3.5 w-3.5 text-indigo-400" />
+              <Upload className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
               <span>Unggah Foto</span>
             </button>
           </div>

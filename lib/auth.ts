@@ -70,7 +70,8 @@ export function extractClientIp(req: NextRequest): string {
 }
 
 export function isValidSameOrigin(req: NextRequest): boolean {
-  const host = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").toLowerCase();
+  const rawHost = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+  const host = rawHost.split(",")[0].trim().toLowerCase();
   if (!host) return false;
 
   const origin = req.headers.get("origin");
@@ -92,7 +93,7 @@ export function isValidSameOrigin(req: NextRequest): boolean {
     }
   }
 
-  return true;
+  return false;
 }
 
 export const ADMIN_COOKIE_NAME = COOKIE_NAME;
@@ -105,6 +106,13 @@ const MAX_ATTEMPTS = 10;
 
 export function isRateLimited(ip: string): boolean {
   const now = Date.now();
+  if (attempts.size > 500) {
+    for (const [k, rec] of attempts.entries()) {
+      if (now - rec.firstAttemptAt > WINDOW_MS) {
+        attempts.delete(k);
+      }
+    }
+  }
   const record = attempts.get(ip);
   if (!record || now - record.firstAttemptAt > WINDOW_MS) {
     attempts.set(ip, { count: 1, firstAttemptAt: now });
@@ -114,15 +122,19 @@ export function isRateLimited(ip: string): boolean {
   return record.count > MAX_ATTEMPTS;
 }
 
+const RATE_LIMIT_LUA =
+  "local c = redis.call('INCR', KEYS[1]); if c == 1 or redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return c;";
+
 export async function isRateLimitedAsync(ip: string): Promise<boolean> {
   if (rateLimitKv) {
     try {
       const key = `rl:login:${ip}`;
-      const count = await rateLimitKv.incr(key);
-      if (count === 1) {
-        await rateLimitKv.expire(key, WINDOW_SECONDS);
-      }
-      return count > MAX_ATTEMPTS;
+      const count = await rateLimitKv.eval<number[], number>(
+        RATE_LIMIT_LUA,
+        [key],
+        [WINDOW_SECONDS]
+      );
+      return Number(count) > MAX_ATTEMPTS;
     } catch {
       return isRateLimited(ip);
     }

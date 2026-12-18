@@ -1,6 +1,15 @@
 export function formatRupiah(amount: number | undefined | null): string {
   const num = typeof amount === "number" && !Number.isNaN(amount) ? amount : 0;
-  return `Rp ${num.toLocaleString("id-ID")}`;
+  const abs = Math.abs(num).toLocaleString("id-ID");
+  return num < 0 ? `-Rp ${abs}` : `Rp ${abs}`;
+}
+
+export function formatSignedRupiah(amount: number | undefined | null): string {
+  const num = typeof amount === "number" && !Number.isNaN(amount) ? amount : 0;
+  const abs = Math.abs(num).toLocaleString("id-ID");
+  if (num > 0) return `+Rp ${abs}`;
+  if (num < 0) return `-Rp ${abs}`;
+  return "Rp 0";
 }
 
 export function getLocalTimeZoneLabel(date = new Date()): string {

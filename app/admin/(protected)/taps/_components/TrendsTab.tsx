@@ -210,8 +210,18 @@ export default function TrendsTab({
     return { today, last7, last30, all: storeFilteredLogs };
   }, [storeFilteredLogs]);
 
+  const periodPeaks = useMemo(
+    () => ({
+      today: computePeakHour(periodLogsMap.today),
+      last7: computePeakHour(periodLogsMap.last7),
+      last30: computePeakHour(periodLogsMap.last30),
+      all: computePeakHour(periodLogsMap.all),
+    }),
+    [periodLogsMap]
+  );
+
   const hourFilteredLogs = periodLogsMap[hourPeriod];
-  const peakHour = useMemo(() => computePeakHour(hourFilteredLogs), [hourFilteredLogs]);
+  const peakHour = periodPeaks[hourPeriod];
   const allHourCounts = useMemo(() => buildHourCounts(hourFilteredLogs), [hourFilteredLogs]);
   const activeHour =
     selectedHour !== null
@@ -281,15 +291,22 @@ export default function TrendsTab({
   );
 
   const weeklyTrendData = useMemo((): WeekBucket[] => {
+    const weekLogsMap = new Map<string, TapLogEntry[]>();
+    for (const l of storeFilteredLogs) {
+      const d = new Date(l.tappedAt);
+      if (Number.isNaN(d.getTime())) continue;
+      const wk = getWeekRange(d).weekKey;
+      const bucket = weekLogsMap.get(wk);
+      if (bucket) bucket.push(l);
+      else weekLogsMap.set(wk, [l]);
+    }
+
     const weeks: WeekBucket[] = [];
     const now = new Date();
     const currentWeekInfo = getWeekRange(now);
 
     const pushWeek = (wInfo: ReturnType<typeof getWeekRange>) => {
-      const wLogs = storeFilteredLogs.filter((l) => {
-        const t = new Date(l.tappedAt).getTime();
-        return t >= wInfo.start.getTime() && t <= wInfo.end.getTime();
-      });
+      const wLogs = weekLogsMap.get(wInfo.weekKey) ?? [];
       const sDay = wInfo.start.getDate();
       const sMo = wInfo.start.getMonth() + 1;
       const eDay = wInfo.end.getDate();
@@ -579,7 +596,7 @@ export default function TrendsTab({
                 ).map((p) => {
                   const isActive = hourPeriod === p.id;
                   const count = periodLogsMap[p.id].length;
-                  const peak = computePeakHour(periodLogsMap[p.id]);
+                  const peak = periodPeaks[p.id];
                   return (
                     <button
                       key={p.id}

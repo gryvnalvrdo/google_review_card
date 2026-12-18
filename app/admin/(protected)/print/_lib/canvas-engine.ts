@@ -1,10 +1,4 @@
 import QRCode from "qrcode";
-import {
-  BinaryBitmap,
-  HTMLCanvasElementLuminanceSource,
-  HybridBinarizer,
-  QRCodeReader,
-} from "@zxing/library";
 
 export const DEFAULT_CARD_W = 638;
 export const DEFAULT_CARD_H = 1004;
@@ -135,7 +129,12 @@ export function detectBoxInImage(img: HTMLImageElement): {
     ctx.drawImage(img, 0, 0, cardW, cardH);
 
     const imgData = ctx.getImageData(0, 0, cardW, cardH).data;
-    const cornerPix = ctx.getImageData(Math.floor(cardW * 0.05), Math.floor(cardH * 0.05), 1, 1).data;
+    const cornerX = Math.floor(cardW * 0.05);
+    const cornerY = Math.floor(cardH * 0.05);
+    const cornerIdx = (cornerY * cardW + cornerX) * 4;
+    const cornerR = imgData[cornerIdx];
+    const cornerG = imgData[cornerIdx + 1];
+    const cornerB = imgData[cornerIdx + 2];
 
     const candidateXs = [0.25, 0.5, 0.75, 0.85].map((r) => Math.floor(cardW * r));
     const candidateYs = [0.6, 0.5, 0.4, 0.7].map((r) => Math.floor(cardH * r));
@@ -145,13 +144,13 @@ export function detectBoxInImage(img: HTMLImageElement): {
 
     for (const testX of candidateXs) {
       for (const testY of candidateYs) {
-        const pix = ctx.getImageData(testX, testY, 1, 1).data;
-        const tr = pix[0];
-        const tg = pix[1];
-        const tb = pix[2];
+        const pIdx = (testY * cardW + testX) * 4;
+        const tr = imgData[pIdx];
+        const tg = imgData[pIdx + 1];
+        const tb = imgData[pIdx + 2];
 
         const cornerDiff =
-          Math.abs(tr - cornerPix[0]) + Math.abs(tg - cornerPix[1]) + Math.abs(tb - cornerPix[2]);
+          Math.abs(tr - cornerR) + Math.abs(tg - cornerG) + Math.abs(tb - cornerB);
         const brightness = (tr + tg + tb) / 3;
         if (cornerDiff < 35 || brightness < 160) continue;
 
@@ -239,10 +238,18 @@ function findInnerQROrDarkContent(
     const startY = Math.max(0, box.y + marginTop);
     const endY = Math.min(cardH, box.y + box.size - marginBottom);
 
-    const p1 = ctx.getImageData(startX + 4, startY + 4, 1, 1).data;
-    const p2 = ctx.getImageData(endX - 4, startY + 4, 1, 1).data;
-    const p3 = ctx.getImageData(startX + 4, endY - 4, 1, 1).data;
-    const p4 = ctx.getImageData(endX - 4, endY - 4, 1, 1).data;
+    const imgData = ctx.getImageData(0, 0, cardW, cardH).data;
+    const samplePixel = (sx: number, sy: number) => {
+      const cx = Math.max(0, Math.min(cardW - 1, sx));
+      const cy = Math.max(0, Math.min(cardH - 1, sy));
+      const idx = (cy * cardW + cx) * 4;
+      return [imgData[idx], imgData[idx + 1], imgData[idx + 2]];
+    };
+
+    const p1 = samplePixel(startX + 4, startY + 4);
+    const p2 = samplePixel(endX - 4, startY + 4);
+    const p3 = samplePixel(startX + 4, endY - 4);
+    const p4 = samplePixel(endX - 4, endY - 4);
 
     const bgR = Math.round((p1[0] + p2[0] + p3[0] + p4[0]) / 4);
     const bgG = Math.round((p1[1] + p2[1] + p3[1] + p4[1]) / 4);
@@ -258,10 +265,14 @@ function findInnerQROrDarkContent(
 
     for (let y = startY; y < endY; y += step) {
       for (let x = startX; x < endX; x += step) {
-        const p = ctx.getImageData(x, y, 1, 1).data;
-        const lum = p[0] * 0.299 + p[1] * 0.587 + p[2] * 0.114;
-        const diffFromBg = Math.abs(p[0] - bgR) + Math.abs(p[1] - bgG) + Math.abs(p[2] - bgB);
-        if (diffFromBg > 50 && lum < 125 && p[3] > 100) {
+        const idx = (y * cardW + x) * 4;
+        const r = imgData[idx];
+        const g = imgData[idx + 1];
+        const b = imgData[idx + 2];
+        const a = imgData[idx + 3];
+        const lum = r * 0.299 + g * 0.587 + b * 0.114;
+        const diffFromBg = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+        if (diffFromBg > 50 && lum < 125 && a > 100) {
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
           if (y < minY) minY = y;
@@ -526,48 +537,55 @@ export async function detectClientQRCode(img: HTMLImageElement): Promise<{
     return { x: 100, y: 100, size: 200, detected: false, qrFound: false, method: "fallback" };
   }
 
-  function tryZxingDirect(
-    srcCanvas: HTMLCanvasElement,
-    offsetX = 0,
-    offsetY = 0,
-    dsFactor = 1
-  ): { x: number; y: number; size: number; text: string } | null {
-    try {
-      const luminance = new HTMLCanvasElementLuminanceSource(srcCanvas);
-      const binarizer = new HybridBinarizer(luminance);
-      const bitmap = new BinaryBitmap(binarizer);
-      const reader = new QRCodeReader();
-      const result = reader.decode(bitmap);
-
-      const points = result.getResultPoints();
-      if (!points || points.length < 2) return null;
-
-      const xs = points.map((p) => p.getX() / dsFactor + offsetX);
-      const ys = points.map((p) => p.getY() / dsFactor + offsetY);
-      const minX = Math.min(...xs);
-      const maxX = Math.max(...xs);
-      const minY = Math.min(...ys);
-      const maxY = Math.max(...ys);
-      const distFinder = Math.max(maxX - minX, maxY - minY);
-
-      const coverSize = Math.round(distFinder * 1.34);
-      const maxAllowedSize = Math.round(Math.min(cardW, cardH) * 0.85);
-      const size = Math.min(coverSize, maxAllowedSize);
-
-      const cX = (minX + maxX) / 2;
-      const cY = (minY + maxY) / 2;
-      return {
-        x: Math.max(0, Math.min(cardW - size, Math.round(cX - size / 2))),
-        y: Math.max(0, Math.min(cardH - size, Math.round(cY - size / 2))),
-        size,
-        text: result.getText(),
-      };
-    } catch {
-      return null;
-    }
-  }
-
   try {
+    const {
+      BinaryBitmap,
+      HTMLCanvasElementLuminanceSource,
+      HybridBinarizer,
+      QRCodeReader,
+    } = await import("@zxing/library");
+
+    function tryZxingDirect(
+      srcCanvas: HTMLCanvasElement,
+      offsetX = 0,
+      offsetY = 0,
+      dsFactor = 1
+    ): { x: number; y: number; size: number; text: string } | null {
+      try {
+        const luminance = new HTMLCanvasElementLuminanceSource(srcCanvas);
+        const binarizer = new HybridBinarizer(luminance);
+        const bitmap = new BinaryBitmap(binarizer);
+        const reader = new QRCodeReader();
+        const result = reader.decode(bitmap);
+
+        const points = result.getResultPoints();
+        if (!points || points.length < 2) return null;
+
+        const xs = points.map((p) => p.getX() / dsFactor + offsetX);
+        const ys = points.map((p) => p.getY() / dsFactor + offsetY);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        const distFinder = Math.max(maxX - minX, maxY - minY);
+
+        const coverSize = Math.round(distFinder * 1.34);
+        const maxAllowedSize = Math.round(Math.min(cardW, cardH) * 0.85);
+        const size = Math.min(coverSize, maxAllowedSize);
+
+        const cX = (minX + maxX) / 2;
+        const cY = (minY + maxY) / 2;
+        return {
+          x: Math.max(0, Math.min(cardW - size, Math.round(cX - size / 2))),
+          y: Math.max(0, Math.min(cardH - size, Math.round(cY - size / 2))),
+          size,
+          text: result.getText(),
+        };
+      } catch {
+        return null;
+      }
+    }
+
     const maxDim = 1400;
     const longSide = Math.max(cardW, cardH);
     const dsFactor = longSide > maxDim ? maxDim / longSide : 1;

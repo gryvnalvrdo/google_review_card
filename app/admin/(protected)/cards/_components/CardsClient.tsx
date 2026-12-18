@@ -24,7 +24,7 @@ import {
 import { InstagramIcon } from "../../../components/BrandIcons";
 import CustomSelect from "../../../components/CustomSelect";
 import type { CardRecord } from "../../../../../lib/types";
-import { formatDateShortIndo, formatRupiah } from "../../../../../lib/format";
+import { formatDateShortIndo, formatRupiah, formatSignedRupiah } from "../../../../../lib/format";
 import { getPublicGoogleReviewUrl, isInstagramUrl } from "../../../../../lib/redirect";
 import CardForm from "../../../components/CardForm";
 import ConfirmModal from "../../../components/ConfirmModal";
@@ -37,11 +37,13 @@ type PlatformFilter = "all" | "google" | "instagram" | "missing_cost";
 
 interface CardsClientProps {
   initialCards?: CardRecord[];
+  initialVersion?: string | null;
   initialFetchError?: string | null;
 }
 
 export default function CardsClient({
   initialCards,
+  initialVersion = null,
   initialFetchError = null,
 }: CardsClientProps) {
   const hasInitialCards = initialCards !== undefined;
@@ -69,6 +71,8 @@ export default function CardsClient({
   const [toast, setToast] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(initialFetchError);
   const isFetchingRef = useRef(false);
+  const lastVersionRef = useRef<string | null>(initialVersion);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setBaseUrl(window.location.origin);
@@ -88,22 +92,46 @@ export default function CardsClient({
   useEffect(() => {
     const locked = Boolean(editingCard || quickCostCard);
     document.documentElement.style.overflow = locked ? "hidden" : "";
+    if (!locked) {
+      return () => {
+        document.documentElement.style.overflow = "";
+      };
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (editingCard) setEditingCard(null);
+        else if (quickCostCard && !savingQuickCost) setQuickCostCard(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       document.documentElement.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
     };
-  }, [editingCard, quickCostCard]);
+  }, [editingCard, quickCostCard, savingQuickCost]);
 
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
-    setTimeout(() => setToast(null), 2800);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2800);
   }, []);
 
-  const fetchCards = useCallback(async () => {
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const fetchCards = useCallback(async (forceFull = false) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
     try {
       const rand = Math.random().toString(36).slice(2, 8);
-      const res = await fetch(`/api/admin/codes?_t=${Date.now()}&_r=${rand}`, {
+      const sinceParam =
+        !forceFull && lastVersionRef.current
+          ? `&sinceVersion=${encodeURIComponent(lastVersionRef.current)}`
+          : "";
+      const res = await fetch(`/api/admin/codes?_t=${Date.now()}&_r=${rand}${sinceParam}`, {
         cache: "no-store",
       });
       if (res.status === 401) {
@@ -115,6 +143,13 @@ export default function CardsClient({
         return;
       }
       const data = await res.json();
+      if (data.version) {
+        lastVersionRef.current = String(data.version);
+      }
+      if (data.unchanged === true) {
+        setFetchError(null);
+        return;
+      }
       setCards(data.cards ?? []);
       setFetchError(null);
     } catch {
@@ -153,15 +188,25 @@ export default function CardsClient({
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/admin/codes/${deleteTarget.code}`, {
+      const res = await fetch(`/api/admin/codes/${encodeURIComponent(deleteTarget.code)}`, {
         method: "DELETE",
         cache: "no-store",
       });
+      if (res.status === 401) {
+        window.location.replace("/admin/login");
+        return;
+      }
       if (res.ok) {
         setCards((prev) => prev.filter((c) => c.code !== deleteTarget.code));
         showToast(`Kartu "${deleteTarget.storeName}" dihapus`);
         setDeleteTarget(null);
+        await fetchCards(true);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        showToast(data?.error ?? "Gagal menghapus kartu.");
       }
+    } catch {
+      showToast("Koneksi gagal saat menghapus kartu.");
     } finally {
       setDeleting(false);
     }
@@ -171,17 +216,27 @@ export default function CardsClient({
     if (!resetTarget) return;
     setResetting(true);
     try {
-      const res = await fetch(`/api/admin/codes/${resetTarget.code}`, {
+      const res = await fetch(`/api/admin/codes/${encodeURIComponent(resetTarget.code)}`, {
         method: "POST",
         cache: "no-store",
       });
+      if (res.status === 401) {
+        window.location.replace("/admin/login");
+        return;
+      }
       if (res.ok) {
         setCards((prev) =>
           prev.map((c) => (c.code === resetTarget.code ? { ...c, tapCount: 0 } : c))
         );
         showToast(`Tap kartu "${resetTarget.storeName}" di-reset ke 0`);
         setResetTarget(null);
+        await fetchCards(true);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        showToast(data?.error ?? "Gagal mereset tap kartu.");
       }
+    } catch {
+      showToast("Koneksi gagal saat mereset tap kartu.");
     } finally {
       setResetting(false);
     }
@@ -196,6 +251,7 @@ export default function CardsClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mode: "edit",
           code: quickCostCard.code,
           storeName: quickCostCard.storeName,
           googleReviewUrl: quickCostCard.googleReviewUrl,
@@ -204,13 +260,23 @@ export default function CardsClient({
           resetTaps: false,
         }),
       });
+      if (res.status === 401) {
+        window.location.replace("/admin/login");
+        return;
+      }
       if (res.ok) {
         setCards((prev) =>
           prev.map((c) => (c.code === quickCostCard.code ? { ...c, cost: quickCostValue } : c))
         );
         showToast(`Modal awal "${quickCostCard.storeName}" disimpan`);
         setQuickCostCard(null);
+        await fetchCards(true);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        showToast(data?.error ?? "Gagal menyimpan modal awal kartu.");
       }
+    } catch {
+      showToast("Koneksi gagal saat menyimpan modal awal.");
     } finally {
       setSavingQuickCost(false);
     }
@@ -232,7 +298,11 @@ export default function CardsClient({
       out.width = QR_EXPORT_SIZE + margin * 2;
       out.height = QR_EXPORT_SIZE + margin * 2;
       const ctx = out.getContext("2d");
-      if (!ctx) return;
+      if (!ctx) {
+        setDownloadingQrCode(null);
+        showToast("Gagal menyiapkan canvas QR.");
+        return;
+      }
 
       ctx.fillStyle = "#FFFFFF";
       ctx.fillRect(0, 0, out.width, out.height);
@@ -253,20 +323,30 @@ export default function CardsClient({
           a.download = `QR_${card.storeName.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, "_")}_${card.code}.png`;
           a.click();
           URL.revokeObjectURL(url);
+        } else {
+          showToast("Gagal mengekspor gambar QR.");
         }
+        out.width = 0;
+        out.height = 0;
         setDownloadingQrCode(null);
       }, "image/png");
     } catch {
       setDownloadingQrCode(null);
+      showToast("Gagal membuat file QR.");
     }
   }
 
   function copyWithFeedback(text: string, id: string, label: string) {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopiedId(id);
-      showToast(label);
-      setTimeout(() => setCopiedId(null), 1800);
-    });
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopiedId(id);
+        showToast(label);
+        setTimeout(() => setCopiedId(null), 1800);
+      })
+      .catch(() => {
+        showToast("Gagal menyalin ke clipboard.");
+      });
   }
 
   const filtered = useMemo(() => {
@@ -328,7 +408,11 @@ export default function CardsClient({
   return (
     <div className="space-y-5">
       {toast && (
-        <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink shadow-xl md:bottom-6">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-hairline bg-elevated px-4 py-2 text-xs font-medium text-ink shadow-xl md:bottom-6"
+        >
           {toast}
         </div>
       )}
@@ -376,7 +460,7 @@ export default function CardsClient({
         </h1>
         <a
           href="/api/admin/backup"
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink shadow-card transition-colors hover:border-strong"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3.5 text-xs font-medium text-ink shadow-card transition-colors hover:border-strong sm:min-h-[38px]"
           title="Unduh cadangan data kartu, stok, dan riwayat tap (JSON)"
         >
           <Download className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
@@ -395,8 +479,8 @@ export default function CardsClient({
           </span>
           <button
             type="button"
-            onClick={() => fetchCards()}
-            className="rounded-lg border border-rose-500/30 bg-elevated px-3 py-1.5 font-semibold text-ink transition-colors hover:border-strong"
+            onClick={() => fetchCards(true)}
+            className="min-h-[36px] rounded-lg border border-rose-500/30 bg-elevated px-3 py-1.5 font-semibold text-ink transition-colors hover:border-strong"
           >
             Coba Lagi
           </button>
@@ -411,7 +495,7 @@ export default function CardsClient({
               <CreditCard className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
             </div>
           </div>
-          <div className="mt-2 text-xl font-semibold tabular-nums text-ink sm:text-2xl">{cards.length}</div>
+          <div className="mt-2 whitespace-nowrap text-xl font-semibold tabular-nums text-ink sm:text-2xl">{cards.length}</div>
         </div>
         <div className="rounded-2xl border border-emerald-500/20 bg-surface p-3.5 shadow-card sm:p-4">
           <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-emerald-300/90">
@@ -420,19 +504,19 @@ export default function CardsClient({
               <TrendingUp className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
             </div>
           </div>
-          <div className="mt-2 text-lg font-semibold tabular-nums text-emerald-300 sm:text-2xl">
+          <div className="mt-2 whitespace-nowrap text-[15px] font-semibold tabular-nums text-emerald-300 sm:text-xl xl:text-2xl">
             {formatRupiah(totalProfit)}
           </div>
         </div>
         <div className="rounded-2xl border border-hairline bg-surface p-3.5 shadow-card sm:p-4">
           <div className="text-[11px] font-medium text-subtle">Total Omzet</div>
-          <div className="mt-2 text-lg font-semibold tabular-nums text-ink sm:text-2xl">
+          <div className="mt-2 whitespace-nowrap text-[15px] font-semibold tabular-nums text-ink sm:text-xl xl:text-2xl">
             {formatRupiah(totalRevenue)}
           </div>
         </div>
         <div className="rounded-2xl border border-hairline bg-surface p-3.5 shadow-card sm:p-4">
           <div className="text-[11px] font-medium text-subtle">Total Modal (HPP)</div>
-          <div className="mt-2 text-lg font-semibold tabular-nums text-ink sm:text-2xl">
+          <div className="mt-2 whitespace-nowrap text-[15px] font-semibold tabular-nums text-ink sm:text-xl xl:text-2xl">
             {formatRupiah(totalCost)}
           </div>
         </div>
@@ -477,7 +561,7 @@ export default function CardsClient({
                 type="button"
                 aria-label="Hapus pencarian"
                 onClick={() => setSearchTerm("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-muted hover:text-ink"
+                className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:text-ink"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -727,7 +811,7 @@ export default function CardsClient({
                                       cardProfit >= 0 ? "text-emerald-300" : "text-rose-300"
                                     }`}
                                   >
-                                    +{formatRupiah(cardProfit)}
+                                    {formatSignedRupiah(cardProfit)}
                                   </span>
                                 </>
                               ) : (
@@ -771,28 +855,31 @@ export default function CardsClient({
                                 type="button"
                                 onClick={() => downloadQrOnly(card)}
                                 disabled={downloadingQrCode === card.code || !baseUrl}
+                                aria-label={`Unduh QR ${card.storeName}`}
                                 className="rounded-lg border border-hairline bg-elevated p-1.5 text-subtle hover:text-ink disabled:opacity-40"
                                 title="Unduh QR PNG 1000px"
                               >
-                                <Download className="h-3.5 w-3.5" />
+                                <Download className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
 
                               <button
                                 type="button"
                                 onClick={() => setEditingCard(card)}
+                                aria-label={`Edit kartu ${card.storeName}`}
                                 className="rounded-lg border border-hairline bg-elevated p-1.5 text-subtle hover:text-ink"
                                 title="Edit Kartu"
                               >
-                                <Pencil className="h-3.5 w-3.5" />
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
 
                               <button
                                 type="button"
                                 onClick={() => setDeleteTarget(card)}
+                                aria-label={`Hapus kartu ${card.storeName}`}
                                 className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
                                 title="Hapus Kartu"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                             </div>
                           </td>
@@ -823,20 +910,13 @@ export default function CardsClient({
                   }`}
                 >
                   <div className="p-4">
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setExpandedCode((prev) => (prev === card.code ? null : card.code))}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setExpandedCode((prev) => (prev === card.code ? null : card.code));
-                        }
-                      }}
-                      className="flex cursor-pointer items-start justify-between gap-3"
-                    >
+                    <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <div
+                        <button
+                          type="button"
+                          onClick={() => setExpandedCode((prev) => (prev === card.code ? null : card.code))}
+                          aria-label={`Tampilkan detail ${card.storeName}`}
+                          aria-expanded={isExpanded}
                           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
                             isIg
                               ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
@@ -846,28 +926,33 @@ export default function CardsClient({
                           {isIg ? (
                             <InstagramIcon className="h-5 w-5" />
                           ) : (
-                            <Star className="h-5 w-5" />
+                            <Star className="h-5 w-5" aria-hidden="true" />
                           )}
-                        </div>
+                        </button>
 
                         <div className="min-w-0 flex-1">
-                          <h3 className="truncate text-[15px] font-semibold leading-snug text-ink">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedCode((prev) => (prev === card.code ? null : card.code))}
+                            aria-expanded={isExpanded}
+                            className="block w-full truncate text-left text-[15px] font-semibold leading-snug text-ink"
+                          >
                             {card.storeName}
-                          </h3>
+                          </button>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                copyWithFeedback(card.code, `code:${card.code}`, "Kode disalin");
-                              }}
-                              className="inline-flex items-center gap-1 rounded-md border border-hairline bg-elevated px-2 py-0.5 font-mono text-xs font-medium text-indigo-300"
+                              onClick={() =>
+                                copyWithFeedback(card.code, `code:${card.code}`, "Kode disalin")
+                              }
+                              aria-label={`Salin kode ${card.code}`}
+                              className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-hairline bg-elevated px-2 py-0.5 font-mono text-xs font-medium text-indigo-300"
                             >
                               <span>{card.code}</span>
                               {copiedId === `code:${card.code}` ? (
-                                <Check className="h-3 w-3 text-emerald-400" />
+                                <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
                               ) : (
-                                <Copy className="h-3 w-3 text-muted" />
+                                <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
                               )}
                             </button>
                             {!hasCost && (
@@ -898,7 +983,7 @@ export default function CardsClient({
                               : "text-subtle"
                           }`}
                         >
-                          {hasCost ? `+${formatRupiah(cardProfit)}` : formatRupiah(cardPrice)}
+                          {hasCost ? formatSignedRupiah(cardProfit) : formatRupiah(cardPrice)}
                         </span>
                       </div>
                     </div>
@@ -909,9 +994,9 @@ export default function CardsClient({
                         onClick={() => setResetTarget(card)}
                         disabled={(card.tapCount ?? 0) === 0}
                         title={(card.tapCount ?? 0) === 0 ? "Tap kartu masih 0" : "Reset jumlah tap ke 0"}
-                        className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink transition-colors hover:border-white/20 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-hairline"
+                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink transition-colors hover:border-white/20 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-hairline"
                       >
-                        <RotateCcw className="h-4 w-4 shrink-0 text-indigo-400" />
+                        <RotateCcw className="h-4 w-4 shrink-0 text-indigo-400" aria-hidden="true" />
                         <span>Reset Tap</span>
                       </button>
 
@@ -922,9 +1007,9 @@ export default function CardsClient({
                         onClick={() =>
                           showToast(`Tes redirect ${card.storeName} (tidak dihitung ke statistik)`)
                         }
-                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3.5 text-xs font-medium text-ink"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3.5 text-xs font-medium text-ink"
                       >
-                        <ExternalLink className="h-3.5 w-3.5 text-indigo-300" />
+                        <ExternalLink className="h-3.5 w-3.5 text-indigo-300" aria-hidden="true" />
                         <span>Tes</span>
                       </a>
 
@@ -934,10 +1019,11 @@ export default function CardsClient({
                           setExpandedCode((prev) => (prev === card.code ? null : card.code))
                         }
                         aria-expanded={isExpanded}
-                        className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-subtle hover:text-ink"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-subtle hover:text-ink"
                       >
                         <span>Kelola</span>
                         <ChevronDown
+                          aria-hidden="true"
                           className={`h-4 w-4 transition-transform duration-150 ${
                             isExpanded ? "rotate-180 text-indigo-300" : ""
                           }`}
@@ -987,18 +1073,18 @@ export default function CardsClient({
                           type="button"
                           onClick={() => downloadQrOnly(card)}
                           disabled={downloadingQrCode === card.code || !baseUrl}
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink disabled:opacity-40"
+                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink disabled:opacity-40"
                         >
-                          <Download className="h-3.5 w-3.5 text-emerald-400" />
+                          <Download className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                           <span>Unduh QR</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => setEditingCard(card)}
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink"
+                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink"
                         >
-                          <Pencil className="h-3.5 w-3.5 text-indigo-300" />
+                          <Pencil className="h-3.5 w-3.5 text-indigo-300" aria-hidden="true" />
                           <span>Edit Kartu</span>
                         </button>
 
@@ -1007,16 +1093,16 @@ export default function CardsClient({
                           onClick={() =>
                             copyWithFeedback(fullCardUrl, `url:${card.code}`, "Link NFC disalin")
                           }
-                          className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
+                          className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
                             copiedId === `url:${card.code}`
                               ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
                               : "border-hairline bg-elevated text-ink hover:border-white/20"
                           }`}
                         >
                           {copiedId === `url:${card.code}` ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
+                            <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                           ) : (
-                            <Copy className="h-3.5 w-3.5 text-indigo-300" />
+                            <Copy className="h-3.5 w-3.5 text-indigo-300" aria-hidden="true" />
                           )}
                           <span>{copiedId === `url:${card.code}` ? "Tersalin" : "Salin Link NFC"}</span>
                         </button>
@@ -1024,9 +1110,9 @@ export default function CardsClient({
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(card)}
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300"
+                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Hapus</span>
                         </button>
                       </div>
@@ -1066,55 +1152,74 @@ export default function CardsClient({
       {quickCostCard && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setQuickCostCard(null)}
+          onClick={() => {
+            if (!savingQuickCost) setQuickCostCard(null);
+          }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="quick-cost-modal-title"
             className="w-full max-w-sm overflow-hidden rounded-2xl border border-strong bg-surface shadow-popover animate-modal-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
               <div>
-                <h3 className="text-sm font-semibold text-ink">Isi Modal Awal (HPP)</h3>
+                <h3 id="quick-cost-modal-title" className="text-sm font-semibold text-ink">
+                  Isi Modal Awal (HPP)
+                </h3>
                 <p className="text-xs text-subtle">{quickCostCard.storeName}</p>
               </div>
               <button
                 type="button"
+                aria-label="Tutup dialog modal awal"
                 onClick={() => setQuickCostCard(null)}
-                className="rounded-lg p-1.5 text-muted hover:text-ink"
+                disabled={savingQuickCost}
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:text-ink disabled:opacity-40"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
             <form onSubmit={handleQuickCostSave} className="space-y-4 p-5">
               <div>
-                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-subtle">
+                <label
+                  htmlFor="quick-cost-input"
+                  className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-subtle"
+                >
                   Modal Pembuatan Kartu
                 </label>
                 <PriceStepperInput
+                  id="quick-cost-input"
                   value={quickCostValue}
                   onChange={setQuickCostValue}
                   step={5000}
                   min={0}
                 />
               </div>
-              <div className="flex items-center justify-between rounded-lg border border-hairline bg-canvas px-3 py-2 text-xs tabular-nums">
-                <span className="text-subtle">Estimasi untung bersih</span>
-                <span className="font-semibold text-emerald-300">
-                  {formatRupiah((quickCostCard.price ?? 50000) - quickCostValue)}
-                </span>
-              </div>
+              {(() => {
+                const estProfit = (quickCostCard.price ?? 50000) - quickCostValue;
+                return (
+                  <div className="flex items-center justify-between rounded-lg border border-hairline bg-canvas px-3 py-2 text-xs tabular-nums">
+                    <span className="text-subtle">Estimasi untung bersih</span>
+                    <span className={`font-semibold ${estProfit >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                      {formatRupiah(estProfit)}
+                    </span>
+                  </div>
+                );
+              })()}
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => setQuickCostCard(null)}
-                  className="min-h-[40px] flex-1 rounded-lg border border-hairline bg-elevated text-xs font-medium text-subtle hover:text-ink"
+                  disabled={savingQuickCost}
+                  className="min-h-[44px] flex-1 rounded-lg border border-hairline bg-elevated text-xs font-medium text-subtle hover:text-ink disabled:opacity-40"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingQuickCost}
-                  className="min-h-[40px] flex-1 rounded-lg bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  className="min-h-[44px] flex-1 rounded-lg bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                 >
                   {savingQuickCost ? "Menyimpan..." : "Simpan Modal"}
                 </button>
@@ -1130,27 +1235,33 @@ export default function CardsClient({
           onClick={() => setEditingCard(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-card-modal-title"
             className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-strong bg-surface shadow-popover animate-modal-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-between border-b border-hairline px-5 py-4">
               <div>
-                <h2 className="text-sm font-semibold text-ink">Edit Kartu Toko</h2>
+                <h2 id="edit-card-modal-title" className="text-sm font-semibold text-ink">
+                  Edit Kartu Toko
+                </h2>
                 <p className="font-mono text-xs text-subtle">{editingCard.code}</p>
               </div>
               <button
                 type="button"
+                aria-label="Tutup form edit kartu"
                 onClick={() => setEditingCard(null)}
-                className="rounded-lg border border-hairline bg-elevated p-1.5 text-subtle hover:text-ink"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-hairline bg-elevated text-subtle hover:text-ink"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-5">
               <CardForm
                 initialCard={editingCard}
                 onSaved={async () => {
-                  await fetchCards();
+                  await fetchCards(true);
                   setEditingCard(null);
                   showToast("Perubahan kartu disimpan");
                 }}

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoggedIn } from "../../../../lib/auth";
-import { getTapLogs, getTapVersion, TAP_LOG_LIMIT } from "../../../../lib/kv";
+import { getTapLogs, getTapVersion, listCards, TAP_LOG_LIMIT } from "../../../../lib/kv";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
       ? Math.min(Math.floor(rawLimit), TAP_LOG_LIMIT)
       : 100;
   const sinceVersion = searchParams.get("sinceVersion")?.trim() || "";
+  const includeCards = searchParams.get("includeCards") === "1";
 
   const version = await getTapVersion();
   if (sinceVersion && sinceVersion === version) {
@@ -31,6 +32,20 @@ export async function GET(req: NextRequest) {
         unchanged: true,
         version,
         maxLogCap: TAP_LOG_LIMIT,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (includeCards) {
+    const [logs, cards] = await Promise.all([getTapLogs(limit), listCards()]);
+    return NextResponse.json(
+      {
+        unchanged: false,
+        version,
+        maxLogCap: TAP_LOG_LIMIT,
+        logs,
+        cards,
       },
       { headers: NO_STORE_HEADERS }
     );

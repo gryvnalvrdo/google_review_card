@@ -14,27 +14,33 @@ import {
 function CardThumb({
   code,
   url,
-  enhancedBgCanvas,
+  previewBgCanvas,
+  cardW,
+  cardH,
   placement,
-  upscaleFactor,
-  onCanvasReady,
   onPreview,
 }: {
   code: string;
   url: string;
-  enhancedBgCanvas: HTMLCanvasElement | null;
+  previewBgCanvas: HTMLCanvasElement | null;
+  cardW: number;
+  cardH: number;
   placement: QRPlacementConfig;
-  upscaleFactor: number;
-  onCanvasReady: (code: string, canvas: HTMLCanvasElement) => void;
   onPreview: () => void;
 }) {
   const previewRef = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
 
+  const safeW = cardW || DEFAULT_CARD_W;
+  const safeH = cardH || DEFAULT_CARD_H;
+  const previewW = 168;
+  const previewH = Math.round(safeH * (previewW / safeW));
+  const thumbScale = previewW / safeW;
+
   useEffect(() => {
-    if (!enhancedBgCanvas) return;
+    if (!previewBgCanvas || !previewRef.current) return;
     const qrCanvas = document.createElement("canvas");
-    const qrRes = getQrRenderSize(placement, upscaleFactor);
+    const qrRes = Math.max(48, getQrRenderSize(placement, thumbScale) * 2);
     renderStyledQR(
       qrCanvas,
       url,
@@ -45,27 +51,27 @@ function CardThumb({
       placement.logoType || "none"
     );
 
-    const composed = compositeCard(enhancedBgCanvas, qrCanvas, placement, upscaleFactor);
-    if (previewRef.current) {
-      const ctx = previewRef.current.getContext("2d")!;
+    const composedThumb = compositeCard(previewBgCanvas, qrCanvas, placement, thumbScale);
+    const ctx = previewRef.current.getContext("2d");
+    if (ctx) {
       ctx.clearRect(0, 0, previewRef.current.width, previewRef.current.height);
-      ctx.drawImage(composed, 0, 0, previewRef.current.width, previewRef.current.height);
+      ctx.drawImage(composedThumb, 0, 0, previewRef.current.width, previewRef.current.height);
     }
-    onCanvasReady(code, composed);
+    qrCanvas.width = 0;
+    qrCanvas.height = 0;
+    composedThumb.width = 0;
+    composedThumb.height = 0;
     setReady(true);
-  }, [enhancedBgCanvas, code, url, placement, upscaleFactor, onCanvasReady]);
-
-  const targetW = enhancedBgCanvas?.width || DEFAULT_CARD_W * upscaleFactor;
-  const targetH = enhancedBgCanvas?.height || DEFAULT_CARD_H * upscaleFactor;
-  const previewW = 168;
-  const previewH = Math.round(targetH * (previewW / targetW));
+  }, [previewBgCanvas, url, placement, thumbScale]);
 
   return (
-    <div
+    <button
+      type="button"
+      onClick={onPreview}
+      aria-label={`Lihat preview kartu ${code}`}
       className={`flex cursor-pointer flex-col items-center gap-2 transition-opacity ${
         ready ? "opacity-100" : "opacity-40"
       }`}
-      onClick={onPreview}
     >
       <div className="overflow-hidden rounded-lg border border-hairline bg-black shadow-lg">
         <canvas
@@ -77,14 +83,14 @@ function CardThumb({
         />
       </div>
       <code className="font-mono text-[11px] tracking-wider text-subtle">{code}</code>
-    </div>
+    </button>
   );
 }
 
 interface CardPreviewGridProps {
   codes: string[];
   baseUrl: string;
-  enhancedBgCanvas: HTMLCanvasElement | null;
+  previewBgCanvas: HTMLCanvasElement | null;
   placement: QRPlacementConfig;
   upscaleFactor: 1 | 2 | 3 | 4;
   cardW: number;
@@ -92,7 +98,6 @@ interface CardPreviewGridProps {
   isZipping: boolean;
   isSaving: boolean;
   progress: string;
-  onCanvasReady: (code: string, canvas: HTMLCanvasElement) => void;
   onOpenPreview: (code: string) => void;
   onDownloadSingle: (code: string) => void;
   onDeleteSingle: (code: string) => void;
@@ -108,7 +113,7 @@ interface CardPreviewGridProps {
 export default function CardPreviewGrid({
   codes,
   baseUrl,
-  enhancedBgCanvas,
+  previewBgCanvas,
   placement,
   upscaleFactor,
   cardW,
@@ -116,7 +121,6 @@ export default function CardPreviewGrid({
   isZipping,
   isSaving,
   progress,
-  onCanvasReady,
   onOpenPreview,
   onDownloadSingle,
   onDeleteSingle,
@@ -170,10 +174,13 @@ export default function CardPreviewGrid({
             type="button"
             onClick={() => {
               const allLinks = codes.map((c) => `${baseUrl}/c/${c}`).join("\n");
-              navigator.clipboard.writeText(allLinks).then(() => {
-                setCopiedAll(true);
-                setTimeout(() => setCopiedAll(false), 2000);
-              });
+              navigator.clipboard
+                .writeText(allLinks)
+                .then(() => {
+                  setCopiedAll(true);
+                  setTimeout(() => setCopiedAll(false), 2000);
+                })
+                .catch(() => {});
             }}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-ink hover:border-white/20"
           >
@@ -246,19 +253,20 @@ export default function CardPreviewGrid({
                 e.stopPropagation();
                 onDeleteSingle(code);
               }}
-              className="absolute right-2 top-2 z-10 rounded-md border border-hairline bg-canvas/90 p-1 text-muted opacity-90 hover:text-rose-300"
+              aria-label={`Hapus kartu ${code}`}
+              className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-canvas/90 text-muted opacity-90 hover:text-rose-300"
               title={`Hapus kartu ${code}`}
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
 
             <CardThumb
               code={code}
               url={`${baseUrl}/c/${code}`}
-              enhancedBgCanvas={enhancedBgCanvas}
+              previewBgCanvas={previewBgCanvas}
+              cardW={cardW}
+              cardH={cardH}
               placement={placement}
-              upscaleFactor={upscaleFactor}
-              onCanvasReady={onCanvasReady}
               onPreview={() => onOpenPreview(code)}
             />
 
@@ -266,17 +274,17 @@ export default function CardPreviewGrid({
               <button
                 type="button"
                 onClick={() => onOpenPreview(code)}
-                className="inline-flex min-h-[30px] items-center justify-center gap-1 rounded-md border border-hairline bg-elevated text-[11px] font-medium text-subtle hover:text-ink"
+                className="inline-flex min-h-[32px] items-center justify-center gap-1 rounded-md border border-hairline bg-elevated text-[11px] font-medium text-subtle hover:text-ink"
               >
-                <ZoomIn className="h-3 w-3" />
+                <ZoomIn className="h-3 w-3" aria-hidden="true" />
                 <span>Detail</span>
               </button>
               <button
                 type="button"
                 onClick={() => onDownloadSingle(code)}
-                className="inline-flex min-h-[30px] items-center justify-center gap-1 rounded-md border border-hairline bg-elevated text-[11px] font-medium text-emerald-300 hover:border-emerald-500/40"
+                className="inline-flex min-h-[32px] items-center justify-center gap-1 rounded-md border border-hairline bg-elevated text-[11px] font-medium text-emerald-300 hover:border-emerald-500/40"
               >
-                <Download className="h-3 w-3" />
+                <Download className="h-3 w-3" aria-hidden="true" />
                 <span>PNG</span>
               </button>
             </div>
@@ -290,6 +298,9 @@ export default function CardPreviewGrid({
           onClick={onClosePreview}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="preview-modal-title"
             className={`flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-2xl border border-strong bg-surface shadow-popover animate-modal-in ${
               zoomed ? "max-w-[95vw]" : "max-w-2xl"
             }`}
@@ -297,7 +308,7 @@ export default function CardPreviewGrid({
           >
             <div className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-3.5">
               <div>
-                <div className="text-sm font-semibold text-ink">
+                <div id="preview-modal-title" className="text-sm font-semibold text-ink">
                   Close-Up Kartu:{" "}
                   <span className="font-mono text-indigo-300">{previewCode}</span>
                 </div>
@@ -310,17 +321,18 @@ export default function CardPreviewGrid({
                 <button
                   type="button"
                   onClick={() => setZoomed((v) => !v)}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-ink"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-xs font-medium text-ink"
                 >
-                  {zoomed ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
+                  {zoomed ? <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" /> : <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />}
                   <span>{zoomed ? "Fit Layar" : "Zoom 100%"}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onClosePreview}
-                  className="rounded-lg border border-hairline bg-elevated p-1.5 text-subtle hover:text-ink"
+                  aria-label="Tutup preview"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-elevated text-subtle hover:text-ink"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -342,9 +354,9 @@ export default function CardPreviewGrid({
               <button
                 type="button"
                 onClick={() => onDownloadSingle(previewCode)}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-card transition-colors hover:bg-indigo-500"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-card transition-colors hover:bg-indigo-500"
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Download PNG</span>
               </button>
             </div>

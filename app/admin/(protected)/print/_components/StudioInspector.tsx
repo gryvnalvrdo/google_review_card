@@ -44,6 +44,7 @@ function ColorSwatchRow({
             key={c.hex}
             type="button"
             onClick={() => onChange(c.hex)}
+            aria-label={`${label}: ${c.name}`}
             title={`${c.name} (${c.hex})`}
             className={`h-7 w-7 rounded-lg border transition-transform ${
               activeHex === c.hex.toLowerCase()
@@ -62,6 +63,7 @@ function ColorSwatchRow({
         >
           <input
             type="color"
+            aria-label={`Warna kustom ${label}`}
             value={value || fallback}
             onChange={(e) => onChange(e.target.value)}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -241,6 +243,7 @@ export default function StudioInspector({
                     </div>
                     <input
                       type="range"
+                      aria-label="Margin kotak QR"
                       min={6}
                       max={36}
                       value={placement.padding ?? 18}
@@ -259,6 +262,7 @@ export default function StudioInspector({
                     </div>
                     <input
                       type="range"
+                      aria-label="Radius sudut kotak QR"
                       min={0}
                       max={32}
                       value={placement.radius ?? 16}
@@ -290,6 +294,7 @@ export default function StudioInspector({
                 <div className="flex items-center gap-1">
                   <input
                     type="number"
+                    aria-label="Ukuran QR dalam piksel"
                     min={60}
                     max={Math.min(cardW, cardH)}
                     value={placement.size}
@@ -312,6 +317,7 @@ export default function StudioInspector({
               </div>
               <input
                 type="range"
+                aria-label="Ukuran QR Code"
                 min={60}
                 max={Math.min(cardW, cardH)}
                 value={placement.size}
@@ -358,6 +364,7 @@ export default function StudioInspector({
                 </div>
                 <input
                   type="range"
+                  aria-label="Posisi X QR"
                   min={0}
                   max={Math.max(cardW - placement.size, 100)}
                   value={placement.x}
@@ -374,6 +381,7 @@ export default function StudioInspector({
                 </div>
                 <input
                   type="range"
+                  aria-label="Posisi Y QR"
                   min={0}
                   max={Math.max(cardH - placement.size, 100)}
                   value={placement.y}

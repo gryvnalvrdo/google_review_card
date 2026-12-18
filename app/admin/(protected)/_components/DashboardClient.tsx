@@ -101,6 +101,8 @@ export default function DashboardClient({
       const ts = Date.now();
       const rand = Math.random().toString(36).slice(2, 7);
 
+      let preloadedTapsData: { version?: string; logs?: TapLogEntry[] } | null = null;
+
       if (!isManual && !forceFull && lastVersionRef.current) {
         const probeRes = await fetch(
           `/api/admin/taps?limit=50&sinceVersion=${encodeURIComponent(lastVersionRef.current)}&_t=${ts}&_r=${rand}`,
@@ -116,26 +118,32 @@ export default function DashboardClient({
             setFetchError(null);
             return;
           }
+          preloadedTapsData = probeData;
         }
       }
 
       const [resCards, resTaps, resStock] = await Promise.all([
         fetch(`/api/admin/codes?_t=${ts}&_r=${rand}`, { cache: "no-store" }),
-        fetch(`/api/admin/taps?limit=50&_t=${ts}&_r=${rand}`, { cache: "no-store" }),
+        preloadedTapsData
+          ? Promise.resolve(null)
+          : fetch(`/api/admin/taps?limit=50&_t=${ts}&_r=${rand}`, { cache: "no-store" }),
         fetch(`/api/admin/stock?_t=${ts}&_r=${rand}`, { cache: "no-store" }),
       ]);
 
-      if (resCards.status === 401 || resTaps.status === 401 || resStock.status === 401) {
+      if (resCards.status === 401 || (resTaps && resTaps.status === 401) || resStock.status === 401) {
         window.location.replace("/admin/login");
         return;
       }
 
-      if (!resCards.ok || !resTaps.ok) {
+      if (!resCards.ok || (resTaps && !resTaps.ok)) {
         setFetchError("Gagal memuat pembaruan data dari server. Coba muat ulang.");
         return;
       }
 
-      const [dCards, dTaps] = await Promise.all([resCards.json(), resTaps.json()]);
+      const [dCards, dTaps] = await Promise.all([
+        resCards.json(),
+        preloadedTapsData ? Promise.resolve(preloadedTapsData) : resTaps!.json(),
+      ]);
       setCards(dCards.cards ?? []);
       setTapLogs(dTaps.logs ?? []);
       if (dTaps.version) {
@@ -214,8 +222,18 @@ export default function DashboardClient({
 
   useEffect(() => {
     document.documentElement.style.overflow = showMobileSheet ? "hidden" : "";
+    if (!showMobileSheet) {
+      return () => {
+        document.documentElement.style.overflow = "";
+      };
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowMobileSheet(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       document.documentElement.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
     };
   }, [showMobileSheet]);
 
@@ -260,7 +278,17 @@ export default function DashboardClient({
         <QRScanner
           onScan={(scannedCode) => {
             setShowScanner(false);
-            openNewAssign(scannedCode);
+            const normalized = scannedCode.trim().toLowerCase();
+            const matched = cards.find((c) => c.code.toLowerCase() === normalized);
+            if (matched) {
+              setEditingCard(matched);
+              setSelectedCode(matched.code);
+              if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                setShowMobileSheet(true);
+              }
+            } else {
+              openNewAssign(scannedCode);
+            }
           }}
           onClose={() => setShowScanner(false)}
         />
@@ -373,6 +401,7 @@ export default function DashboardClient({
             initialCard={editingCard}
             initialCode={selectedCode}
             stockCodes={stockCodes}
+            existingCards={cards}
             onSaved={async () => {
               await loadAll(false, true);
             }}
@@ -406,7 +435,7 @@ export default function DashboardClient({
                   disabled={refreshing}
                   aria-label="Refresh"
                   title="Refresh"
-                  className="inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated text-xs font-medium text-subtle transition-colors hover:border-strong hover:text-ink disabled:opacity-50 sm:w-auto sm:px-3"
+                  className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-elevated text-xs font-medium text-subtle transition-colors hover:border-strong hover:text-ink disabled:opacity-50 sm:h-9 sm:w-auto sm:px-3"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
                   <span className="hidden sm:inline">Refresh</span>
@@ -420,7 +449,7 @@ export default function DashboardClient({
                       localStorage.setItem(LS_KEY, now);
                     } catch {}
                   }}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink transition-colors hover:border-strong"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-ink transition-colors hover:border-strong sm:min-h-[36px]"
                 >
                   <span>Lihat Semua</span>
                   <ArrowUpRight className="h-3.5 w-3.5 text-subtle" aria-hidden="true" />
@@ -517,7 +546,7 @@ export default function DashboardClient({
                             href={reviewUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 text-[11px] font-medium transition-colors ${
+                            className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border px-3 text-[11px] font-medium transition-colors sm:min-h-[34px] sm:px-2.5 ${
                               isIg
                                 ? "border-rose-500/25 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                                 : "border-amber-500/25 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
@@ -543,7 +572,7 @@ export default function DashboardClient({
           onClick={() => openNewAssign("")}
           aria-label="Tambah kartu baru"
           title="Tambah kartu baru"
-          className="fixed bottom-24 right-4 z-40 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-popover ring-1 ring-indigo-400/30 transition-transform hover:bg-indigo-500 active:scale-95 md:bottom-6 lg:hidden"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-popover ring-1 ring-indigo-400/30 transition-transform hover:bg-indigo-500 active:scale-95 md:bottom-6 lg:hidden"
         >
           <Plus className="h-6 w-6" strokeWidth={2.25} aria-hidden="true" />
         </button>
@@ -555,18 +584,21 @@ export default function DashboardClient({
           onClick={() => setShowMobileSheet(false)}
         >
           <div
-            className="max-h-[90dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border-t border-strong bg-surface px-4 pb-8 pt-3 shadow-popover animate-sheet-up"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mobile-sheet-title"
+            className="max-h-[90dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border-t border-strong bg-surface px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-3 shadow-popover animate-sheet-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/15" />
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-ink">
+              <h2 id="mobile-sheet-title" className="text-base font-semibold text-ink">
                 {editingCard ? "Edit Kartu Toko" : "Hubungkan Kartu ke Toko"}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowMobileSheet(false)}
-                className="rounded-xl border border-hairline bg-elevated p-2 text-subtle hover:text-ink"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border border-hairline bg-elevated text-subtle hover:text-ink"
                 aria-label="Tutup form"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -576,6 +608,7 @@ export default function DashboardClient({
               initialCard={editingCard}
               initialCode={selectedCode}
               stockCodes={stockCodes}
+              existingCards={cards}
               onSaved={async () => {
                 await loadAll(false, true);
               }}

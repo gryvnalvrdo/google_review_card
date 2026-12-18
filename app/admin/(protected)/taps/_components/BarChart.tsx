@@ -140,7 +140,7 @@ export default function BarChart({
           <text
             x={PAD_L + chartW / 2}
             y={y0 + (hasSubLabels ? 46 : 36)}
-            fill="#667085"
+            fill="#8B96AA"
             fontSize={10}
             fontWeight={600}
             textAnchor="middle"
@@ -175,10 +175,23 @@ export default function BarChart({
           return (
             <g
               key={i}
+              role={isClickable ? "button" : undefined}
+              tabIndex={isClickable ? 0 : undefined}
+              aria-label={
+                isClickable
+                  ? d.tooltip || `${d.label || "Data"}: ${d.value} ${yAxisUnit.toLowerCase()}`
+                  : undefined
+              }
               onClick={() => {
                 if (onBarClick) onBarClick(i, d);
               }}
-              className={isClickable ? "cursor-pointer" : undefined}
+              onKeyDown={(e) => {
+                if (onBarClick && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  onBarClick(i, d);
+                }
+              }}
+              className={isClickable ? "cursor-pointer outline-none" : undefined}
             >
               <title>
                 {d.tooltip || `${d.label || "Data"}: ${d.value} ${yAxisUnit.toLowerCase()}`}
@@ -266,7 +279,7 @@ export default function BarChart({
                     <text
                       x={cx}
                       y={y0 + 25}
-                      fill="#667085"
+                      fill="#8B96AA"
                       fontSize={8}
                       textAnchor="middle"
                     >
@@ -298,7 +311,7 @@ export default function BarChart({
                     <text
                       x={cx}
                       y={y0 + 28}
-                      fill="#667085"
+                      fill="#8B96AA"
                       fontSize={xSubLabelFontSize}
                       textAnchor="middle"
                     >

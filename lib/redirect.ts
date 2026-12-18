@@ -19,6 +19,17 @@ const ALLOWED_INSTAGRAM_HOSTS = new Set([
   "instagr.am",
 ]);
 
+const INSTAGRAM_RESERVED_SEGMENTS = new Set([
+  "p",
+  "reel",
+  "reels",
+  "stories",
+  "tv",
+  "explore",
+  "accounts",
+  "direct",
+]);
+
 export type GoogleInputParseResult = {
   kind: "empty" | "placeid" | "url" | "invalid";
   placeId?: string;
@@ -39,35 +50,69 @@ export function isInstagramUrl(url?: string): boolean {
   }
 }
 
+export function isInstagramPostOrReelUrl(url?: string): boolean {
+  if (!isInstagramUrl(url)) return false;
+  try {
+    const parsed = new URL(url!.trim());
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    return (
+      segments.length >= 2 &&
+      ["p", "reel", "reels", "stories", "tv"].includes(segments[0].toLowerCase())
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function extractInstagramUsername(urlOrUsername?: string): string {
   if (!urlOrUsername) return "";
-  let clean = urlOrUsername.trim().replace(/^@+/, "");
-  if (clean.startsWith("http://") || clean.startsWith("https://")) {
+  const trimmed = urlOrUsername.trim();
+  if (!trimmed) return "";
+
+  const looksLikeInstagramDomain = /^(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|instagr\.am)(?:\/|$)/i.test(
+    trimmed
+  );
+  if (/^https?:\/\//i.test(trimmed) || looksLikeInstagramDomain) {
     try {
-      const parsed = new URL(clean);
+      const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      const parsed = new URL(candidate);
+      if (parsed.username || parsed.password) return "";
+      if (!ALLOWED_INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase())) return "";
       const segments = parsed.pathname.split("/").filter(Boolean);
-      if (segments.length > 0 && !["p", "reel", "stories", "tv", "explore"].includes(segments[0].toLowerCase())) {
-        return segments[0].replace(/[^a-zA-Z0-9._]/g, "");
+      if (segments.length === 0 || INSTAGRAM_RESERVED_SEGMENTS.has(segments[0].toLowerCase())) {
+        return "";
       }
-    } catch {}
+      return segments[0].replace(/[^a-zA-Z0-9._]/g, "");
+    } catch {
+      return "";
+    }
   }
-  clean = clean.replace(/^(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\//i, "");
+
+  let clean = trimmed.replace(/^@+/, "");
   clean = clean.split("/")[0].split("?")[0].replace(/[^a-zA-Z0-9._]/g, "").trim();
+  if (!clean || INSTAGRAM_RESERVED_SEGMENTS.has(clean.toLowerCase())) return "";
   return clean;
 }
 
 export function formatInstagramUrl(input: string): string {
-  const raw = input.trim();
+  const raw = (input || "").trim();
   if (!raw) return "";
 
-  if (raw.startsWith("http://") || raw.startsWith("https://")) {
+  const looksLikeUrlOrDomain =
+    /^https?:\/\//i.test(raw) ||
+    /^(?:www\.|m\.)?(?:instagram\.com|instagr\.am)(?:\/|$)/i.test(raw);
+
+  if (looksLikeUrlOrDomain) {
+    const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    if (!isInstagramUrl(candidate)) return "";
     try {
-      const parsed = new URL(raw);
-      if (isInstagramUrl(raw)) {
-        const pathname = parsed.pathname.replace(/\/+$/, "").replace(/[<>"'\\]/g, "");
-        return `https://www.instagram.com${pathname}/`;
-      }
-    } catch {}
+      const parsed = new URL(candidate);
+      const pathname = parsed.pathname.replace(/\/+$/, "").replace(/[<>"'\\]/g, "");
+      if (!pathname || pathname === "/") return "";
+      return `https://www.instagram.com${pathname}/`;
+    } catch {
+      return "";
+    }
   }
 
   const username = extractInstagramUsername(raw);
@@ -81,24 +126,25 @@ export function getTargetType(url?: string): "google" | "instagram" {
 
 export function getInstagramDeepLinks(urlOrUsername: string): {
   username: string;
+  isDirectContent: boolean;
   webUrl: string;
   iosUrl: string;
   androidIntent: string;
 } {
   const clean = (urlOrUsername || "").trim();
-  const username = extractInstagramUsername(clean);
   const webUrl = formatInstagramUrl(clean);
+  const username = extractInstagramUsername(clean);
 
-  const isPostOrReel = clean.includes("/p/") || clean.includes("/reel/");
-  if (isPostOrReel) {
+  if (isInstagramPostOrReelUrl(webUrl)) {
     try {
-      const parsed = new URL(clean);
+      const parsed = new URL(webUrl);
       const pathname = parsed.pathname.replace(/^\/|\/$/g, "").replace(/[^a-zA-Z0-9/_-]/g, "");
       if (pathname) {
         return {
           username: "",
+          isDirectContent: true,
           webUrl,
-          iosUrl: `instagram://${pathname}`,
+          iosUrl: webUrl,
           androidIntent: `intent://www.instagram.com/${pathname}/#Intent;package=com.instagram.android;scheme=https;S.browser_fallback_url=${encodeURIComponent(webUrl)};end;`,
         };
       }
@@ -107,8 +153,9 @@ export function getInstagramDeepLinks(urlOrUsername: string): {
 
   return {
     username,
+    isDirectContent: false,
     webUrl,
-    iosUrl: username ? `instagram://user?username=${encodeURIComponent(username)}` : "instagram://app",
+    iosUrl: username ? `instagram://user?username=${encodeURIComponent(username)}` : webUrl,
     androidIntent: username
       ? `intent://www.instagram.com/${encodeURIComponent(username)}/#Intent;package=com.instagram.android;scheme=https;S.browser_fallback_url=${encodeURIComponent(webUrl)};end;`
       : `intent://www.instagram.com/#Intent;package=com.instagram.android;scheme=https;S.browser_fallback_url=${encodeURIComponent(webUrl)};end;`,
@@ -192,7 +239,7 @@ export function parseGoogleMapsOrPlaceId(rawInput: string): GoogleInputParseResu
     };
   }
 
-  if (/^[a-zA-Z0-9_-]{6,120}$/.test(raw)) {
+  if (/^ChIJ[a-zA-Z0-9_-]{10,120}$/.test(raw) || /^(?:GhIJ|E[a-zA-Z])[a-zA-Z0-9_-]{18,120}$/.test(raw)) {
     return {
       kind: "placeid",
       placeId: raw,

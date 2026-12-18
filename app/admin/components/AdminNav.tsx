@@ -93,7 +93,7 @@ export default function AdminNav({ active }: AdminNavProps) {
               onClick={handleLogout}
               aria-label="Keluar"
               title="Keluar dari Admin Panel"
-              className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-surface text-xs font-medium text-subtle shadow-card transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 sm:w-auto sm:px-3"
+              className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-xl border border-hairline bg-surface text-xs font-medium text-subtle shadow-card transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 sm:h-9 sm:w-auto sm:px-3"
             >
               <LogOut className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
               <span className="hidden sm:inline">Keluar</span>

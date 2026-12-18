@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { getCard, isReservedCardCode, recordTap } from "../../../lib/kv";
-import { isAdminLoggedIn } from "../../../lib/auth";
+import { getCard, isReservedCardCode, recordTap, tryAcquireTapDedup } from "../../../lib/kv";
+import { extractClientIp, isAdminLoggedIn } from "../../../lib/auth";
 import { isAllowedReviewUrl, isInstagramUrl, getInstagramDeepLinks } from "../../../lib/redirect";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+const NO_CACHE_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+};
 
 const NOT_ACTIVE_HTML = `<!doctype html>
 <html lang="id">
@@ -80,13 +86,14 @@ const NOT_ACTIVE_HTML = `<!doctype html>
 </html>`;
 
 function retryHtml(code: string) {
+  const retryPath = `/c/${encodeURIComponent(code)}`;
   return `<!doctype html>
 <html lang="id">
   <head>
     <meta charset="utf-8" />
     <title>Menghubungkan...</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="refresh" content="2;url=/c/${encodeURIComponent(code)}" />
+    <meta http-equiv="refresh" content="2;url=${retryPath}" />
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
       body {
@@ -119,8 +126,26 @@ function retryHtml(code: string) {
         margin: 0 auto 18px;
       }
       @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner { animation: none; }
+      }
       h1 { font-size: 1.15rem; font-weight: 700; margin-bottom: 8px; }
       p { color: #9BA3B4; font-size: 0.875rem; line-height: 1.6; }
+      .btn-retry {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        margin-top: 20px;
+        padding: 10px 18px;
+        border-radius: 10px;
+        background: #4F46E5;
+        color: #FFFFFF;
+        font-size: 0.875rem;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .btn-retry:hover { background: #4338CA; }
     </style>
   </head>
   <body>
@@ -128,6 +153,7 @@ function retryHtml(code: string) {
       <div class="spinner"></div>
       <h1>Menghubungkan...</h1>
       <p>Sedang menyambungkan ke halaman toko. Halaman akan dialihkan otomatis dalam beberapa detik.</p>
+      <a class="btn-retry" href="${retryPath}">Coba Lagi Sekarang</a>
     </div>
   </body>
 </html>`;
@@ -156,6 +182,7 @@ function isLikelyPrefetchOrBot(req: NextRequest): boolean {
   const purpose = (
     req.headers.get("purpose") ||
     req.headers.get("sec-purpose") ||
+    req.headers.get("sec-fetch-purpose") ||
     req.headers.get("x-purpose") ||
     req.headers.get("x-moz") ||
     ""
@@ -163,30 +190,45 @@ function isLikelyPrefetchOrBot(req: NextRequest): boolean {
   if (purpose.includes("prefetch") || purpose.includes("preview") || purpose.includes("prerender")) {
     return true;
   }
+  if (req.headers.get("next-router-prefetch")) {
+    return true;
+  }
   const ua = (req.headers.get("user-agent") || "").trim();
   if (!ua) {
     const accept = (req.headers.get("accept") || "").toLowerCase();
     return !accept.includes("text/html");
   }
-  return /^WhatsApp\/|TelegramBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|HeadlessChrome|curl\/|Wget\/|python-requests/i.test(
+  if (/\bCFNetwork\b/i.test(ua) && !/Safari|Mobile\//i.test(ua)) {
+    return true;
+  }
+  return /WhatsApp|TelegramBot|facebookexternalhit|Facebot|Meta-ExternalAgent|Meta-ExternalFetcher|Twitterbot|Slackbot|Discordbot|LinkedInBot|Googlebot|bingbot|Applebot|LINE\/|Line-Poker|Pinterestbot|Embedly|Quora Link Preview|vkShare|Viber|SkypeUriPreview|Snapchat|UptimeRobot|Pingdom|Better Stack|Datadog|HeadlessChrome|PhantomJS|Playwright|Puppeteer|curl\/|Wget\/|python-requests|PostmanRuntime|Go-http-client|axios\/|node-fetch|undici/i.test(
     ua
   );
 }
 
 function instagramBridgeHtml(
   storeName: string,
-  deepLinks: { username: string; webUrl: string; iosUrl: string; androidIntent: string },
+  deepLinks: {
+    username: string;
+    isDirectContent: boolean;
+    webUrl: string;
+    iosUrl: string;
+    androidIntent: string;
+  },
   isPreview: boolean
 ) {
   const displayTitle = escapeHtml(storeName || (deepLinks.username ? `@${deepLinks.username}` : "Instagram"));
   const handleText = deepLinks.username ? `@${escapeHtml(deepLinks.username)}` : "";
+  const instructionText = deepLinks.isDirectContent
+    ? "Ketuk tombol di bawah untuk membuka tautan toko langsung di aplikasi Instagram."
+    : "Ketuk tombol di bawah untuk membuka profil toko langsung di aplikasi Instagram.";
 
   return `<!doctype html>
 <html lang="id">
   <head>
     <meta charset="utf-8" />
     <title>${displayTitle} (Instagram)</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
       body {
@@ -258,12 +300,16 @@ function instagramBridgeHtml(
       }
       .btn-primary:hover { background: #BE123C; }
       .btn-secondary {
-        display: inline-block;
-        margin-top: 14px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        margin-top: 12px;
         color: #9BA3B4;
-        font-size: 0.8rem;
+        font-size: 0.825rem;
         text-decoration: none;
-        padding: 6px 10px;
+        padding: 10px 16px;
+        border-radius: 10px;
       }
       .btn-secondary:hover { color: #E6EAF2; }
     </style>
@@ -280,8 +326,8 @@ function instagramBridgeHtml(
       </div>
       <h1>${displayTitle}</h1>
       ${handleText ? `<div class="handle">${handleText}</div>` : ""}
-      <p>Ketuk tombol di bawah untuk membuka profil toko langsung di aplikasi Instagram.</p>
-      <a id="app-btn" class="btn-primary" href="${escapeHtml(deepLinks.androidIntent)}">
+      <p>${instructionText}</p>
+      <a id="app-btn" class="btn-primary" href="${escapeHtml(deepLinks.webUrl)}">
         <span>Buka Aplikasi Instagram</span>
       </a>
       <div>
@@ -303,22 +349,49 @@ function instagramBridgeHtml(
         } catch (e) {}
         var userAgent = navigator.userAgent || navigator.vendor || window.opera || "";
         var isIOS = /iPad|iPhone|iPod/.test(userAgent) && !window.MSStream;
+        var isAndroid = /Android/i.test(userAgent);
+        var isInAppWebView = /FBAN|FBAV|Instagram|Line\\/|MicroMessenger|;\\s*wv\\b|\\bwv\\)/i.test(userAgent);
+        var isDirectContent = ${safeJsonForScript(deepLinks.isDirectContent)};
+        var webUrl = ${safeJsonForScript(deepLinks.webUrl)};
         var iosUrl = ${safeJsonForScript(deepLinks.iosUrl)};
         var androidIntent = ${safeJsonForScript(deepLinks.androidIntent)};
-        var targetDeepLink = isIOS ? iosUrl : androidIntent;
+        var targetDeepLink = isIOS ? (isDirectContent ? webUrl : iosUrl) : (isAndroid && !isInAppWebView ? androidIntent : webUrl);
         var appBtn = document.getElementById("app-btn");
         if (appBtn) {
           appBtn.href = targetDeepLink;
         }
-        try {
-          window.location.href = targetDeepLink;
-        } catch (e) {}
-        document.body.addEventListener("click", function(e) {
-          if (e.target && (e.target.id === "web-fallback-link" || e.target.closest("#web-fallback-link"))) {
-            return;
+        var fallbackTimer = null;
+        function cancelFallback() {
+          if (fallbackTimer) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = null;
           }
-          window.location.href = targetDeepLink;
+        }
+        window.addEventListener("pagehide", cancelFallback);
+        window.addEventListener("blur", cancelFallback);
+        document.addEventListener("visibilitychange", function() {
+          if (document.hidden) cancelFallback();
         });
+        if (isAndroid && !isInAppWebView) {
+          try {
+            window.location.href = androidIntent;
+          } catch (e) {}
+        } else if (isIOS && !isDirectContent) {
+          try {
+            window.location.href = iosUrl;
+            fallbackTimer = setTimeout(function() {
+              if (!document.hidden) {
+                window.location.replace(webUrl);
+              }
+            }, 1400);
+          } catch (e) {}
+        } else if (isIOS && isDirectContent) {
+          try {
+            setTimeout(function() {
+              window.location.href = webUrl;
+            }, 120);
+          } catch (e) {}
+        }
       })();
     </script>
   </body>
@@ -337,10 +410,7 @@ export async function GET(
   if (!/^[a-zA-Z0-9_-]{1,20}$/.test(code) || isReservedCardCode(code)) {
     return new NextResponse(NOT_ACTIVE_HTML, {
       status: 200,
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-      },
+      headers: NO_CACHE_HEADERS,
     });
   }
 
@@ -348,22 +418,12 @@ export async function GET(
 
   try {
     card = await getCard(code);
-    if (!card && code) {
-      if (code !== code.toLowerCase()) {
-        card = await getCard(code.toLowerCase());
-      }
-      if (!card && code !== code.toUpperCase()) {
-        card = await getCard(code.toUpperCase());
-      }
-    }
   } catch (err) {
     console.error("KV connection error on tap code=" + code, err);
     return new NextResponse(retryHtml(code), {
       status: 503,
       headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-        "Pragma": "no-cache",
+        ...NO_CACHE_HEADERS,
         "Retry-After": "2",
       },
     });
@@ -372,10 +432,7 @@ export async function GET(
   if (!card) {
     return new NextResponse(NOT_ACTIVE_HTML, {
       status: 200,
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-      },
+      headers: NO_CACHE_HEADERS,
     });
   }
 
@@ -386,10 +443,7 @@ export async function GET(
     } else {
       return new NextResponse(NOT_ACTIVE_HTML, {
         status: 200,
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-        },
+        headers: NO_CACHE_HEADERS,
       });
     }
   }
@@ -401,18 +455,23 @@ export async function GET(
   const skipTracking = isPreview || isReopenedInstagramTab || isLikelyPrefetchOrBot(req);
 
   if (!skipTracking) {
-    const trackPromise = recordTap({
-      code: card.code || code,
-      storeName: card.storeName,
-      tappedAt: new Date().toISOString(),
-    }).catch((err) => {
-      console.error("Failed to record tap for code=" + (card.code || code), err);
+    const canonicalCode = card.code || code;
+    const tapFingerprint = `${extractClientIp(req)}|${(req.headers.get("user-agent") || "").slice(0, 120)}`;
+    const tappedAt = new Date().toISOString();
+    const storeName = card.storeName;
+
+    const trackPromise = (async () => {
+      const acquired = await tryAcquireTapDedup(canonicalCode, tapFingerprint, 5);
+      if (!acquired) return;
+      await recordTap({
+        code: canonicalCode,
+        storeName,
+        tappedAt,
+      });
+    })().catch((err) => {
+      console.error("Failed to record tap for code=" + canonicalCode, err);
     });
     waitUntil(trackPromise);
-    await Promise.race([
-      trackPromise,
-      new Promise<void>((resolve) => setTimeout(resolve, 1200)),
-    ]);
   }
 
   if (isTargetInstagram) {
@@ -424,9 +483,7 @@ export async function GET(
       return new NextResponse(instagramBridgeHtml(card.storeName, deepLinks, isPreview), {
         status: 200,
         headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-          "Pragma": "no-cache",
+          ...NO_CACHE_HEADERS,
           ...(isPreview ? { "X-ReviewCard-Preview": "1" } : {}),
         },
       });
@@ -437,7 +494,7 @@ export async function GET(
     status: 302,
     headers: {
       "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-      "Pragma": "no-cache",
+      Pragma: "no-cache",
       ...(isPreview ? { "X-ReviewCard-Preview": "1" } : {}),
     },
   });

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { isAdminLoggedIn } from "../../../../lib/auth";
-import { listCards } from "../../../../lib/kv";
+import { listCards, getTapVersion } from "../../../../lib/kv";
 import CardsClient from "./_components/CardsClient";
 
 export const dynamic = "force-dynamic";
@@ -33,14 +33,18 @@ async function CardsContent() {
   }
 
   let hasFetchError = false;
-  const cards = await listCards().catch(() => {
-    hasFetchError = true;
-    return [];
-  });
+  const [cards, version] = await Promise.all([
+    listCards().catch(() => {
+      hasFetchError = true;
+      return [];
+    }),
+    getTapVersion().catch(() => null),
+  ]);
 
   return (
     <CardsClient
       initialCards={cards}
+      initialVersion={version}
       initialFetchError={hasFetchError ? "Gagal memuat daftar kartu. Coba muat ulang." : null}
     />
   );

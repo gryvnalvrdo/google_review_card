@@ -1,10 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminLoggedIn, isValidSameOrigin } from "../../../../lib/auth";
-import { getCard, setCard, listCards, removeStokCode, resetCardTaps, isReservedCardCode } from "../../../../lib/kv";
+import {
+  findCardCaseInsensitive,
+  getTapVersion,
+  isReservedCardCode,
+  listCards,
+  removeStokCode,
+  resetCardTaps,
+  setCard,
+} from "../../../../lib/kv";
 import { isAllowedReviewUrl } from "../../../../lib/redirect";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+  Pragma: "no-cache",
+  Expires: "0",
+};
 
 const MAX_CODE_LEN = 20;
 const MAX_NAME_LEN = 100;
@@ -12,20 +26,23 @@ const MAX_URL_LEN = 2000;
 const MAX_MONEY = 100_000_000;
 const CODE_PATTERN = /^[a-zA-Z0-9_-]{3,20}$/;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   if (!(await isAdminLoggedIn())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const sinceVersion = req.nextUrl.searchParams.get("sinceVersion")?.trim() || "";
+  const version = await getTapVersion();
+  if (sinceVersion && sinceVersion === version) {
+    return NextResponse.json(
+      { unchanged: true, version },
+      { headers: NO_STORE_HEADERS }
+    );
+  }
+
   const cards = await listCards();
   return NextResponse.json(
-    { cards },
-    {
-      headers: {
-        "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
-        Pragma: "no-cache",
-        Expires: "0",
-      },
-    }
+    { unchanged: false, version, cards },
+    { headers: NO_STORE_HEADERS }
   );
 }
 
@@ -52,6 +69,7 @@ export async function POST(req: NextRequest) {
       ? Math.min(MAX_MONEY, Math.max(0, Math.round(rawCost)))
       : 0;
   const explicitResetTap = Boolean(body?.resetTaps || body?.resetTap);
+  const mode = body?.mode === "edit" || body?.allowOverwrite === true ? "edit" : "create";
 
   if (!code || !storeName || !googleReviewUrl) {
     return NextResponse.json(
@@ -89,7 +107,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const existing = await getCard(code);
+  const existing = await findCardCaseInsensitive(code);
+  if (existing && mode === "create") {
+    return NextResponse.json(
+      {
+        error: `Kode "${existing.code}" sudah terhubung ke toko "${existing.storeName}". Buka menu Daftar Kartu untuk mengeditnya.`,
+        conflict: {
+          code: existing.code,
+          storeName: existing.storeName,
+        },
+      },
+      { status: 409 }
+    );
+  }
+
+  const canonicalCode = existing ? existing.code : code;
   const now = new Date().toISOString();
 
   const isTargetChanged = Boolean(
@@ -98,11 +130,11 @@ export async function POST(req: NextRequest) {
   const shouldReset = Boolean(explicitResetTap || isTargetChanged);
 
   if (shouldReset) {
-    await resetCardTaps(code);
+    await resetCardTaps(canonicalCode);
   }
 
   await setCard({
-    code,
+    code: canonicalCode,
     storeName,
     googleReviewUrl,
     price,
@@ -111,10 +143,11 @@ export async function POST(req: NextRequest) {
     updatedAt: now,
   });
 
-  await removeStokCode(code);
+  await removeStokCode(canonicalCode);
 
   return NextResponse.json({
     ok: true,
+    code: canonicalCode,
     tapsReset: shouldReset,
   });
 }

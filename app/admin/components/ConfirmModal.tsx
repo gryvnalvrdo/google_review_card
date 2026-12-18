@@ -56,6 +56,9 @@ export default function ConfirmModal({
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-modal-title"
         className="w-full max-w-sm overflow-hidden rounded-2xl border border-strong bg-surface shadow-popover animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
@@ -75,7 +78,7 @@ export default function ConfirmModal({
               )}
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-ink">{title}</h3>
+              <h3 id="confirm-modal-title" className="text-sm font-semibold text-ink">{title}</h3>
               {subtitle && <p className="mt-0.5 text-xs text-subtle">{subtitle}</p>}
             </div>
           </div>
@@ -83,10 +86,10 @@ export default function ConfirmModal({
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="rounded-lg p-1.5 text-muted transition-colors hover:bg-white/[0.06] hover:text-ink disabled:opacity-40"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/[0.06] hover:text-ink disabled:opacity-40"
             aria-label="Tutup dialog"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -103,7 +106,7 @@ export default function ConfirmModal({
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="min-h-[40px] flex-1 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-subtle transition-colors hover:border-strong hover:text-ink disabled:opacity-50"
+            className="min-h-[44px] flex-1 rounded-xl border border-hairline bg-elevated px-3 text-xs font-medium text-subtle transition-colors hover:border-strong hover:text-ink disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -111,7 +114,7 @@ export default function ConfirmModal({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
+            className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
               isDanger
                 ? "bg-rose-600 hover:bg-rose-500"
                 : "bg-amber-600 hover:bg-amber-500"

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, Minus, Plus } from "lucide-react";
 
 interface PriceStepperInputProps {
   id?: string;
@@ -111,18 +111,19 @@ export function PriceStepperInput({
         placeholder={placeholder}
         required={required}
         autoComplete="off"
-        className="w-full min-w-0 flex-1 bg-transparent px-2.5 py-2.5 text-sm font-semibold tabular-nums text-ink outline-none placeholder:text-muted"
+        className="min-h-[44px] w-full min-w-0 flex-1 bg-transparent px-2.5 py-2.5 text-sm font-semibold tabular-nums text-ink outline-none placeholder:text-muted sm:min-h-[40px]"
       />
 
-      <div className="flex w-7 shrink-0 flex-col border-l border-hairline bg-white/[0.02]">
+      <div className="flex shrink-0 flex-row-reverse border-l border-hairline bg-white/[0.02] sm:w-8 sm:flex-col">
         <button
           type="button"
           onClick={() => handleStep(step)}
           aria-label={`Tambah Rp ${step.toLocaleString("id-ID")}`}
           title={`Tambah Rp ${step.toLocaleString("id-ID")}`}
-          className="flex flex-1 items-center justify-center border-b border-hairline text-subtle transition-colors hover:bg-white/[0.08] hover:text-ink"
+          className="flex min-h-[44px] w-11 items-center justify-center border-l border-hairline text-subtle transition-colors hover:bg-white/[0.08] hover:text-ink sm:min-h-0 sm:w-auto sm:flex-1 sm:border-b sm:border-l-0"
         >
-          <ChevronUp className="h-3 w-3" strokeWidth={2.5} />
+          <Plus className="h-3.5 w-3.5 sm:hidden" strokeWidth={2.5} aria-hidden="true" />
+          <ChevronUp className="hidden h-3 w-3 sm:block" strokeWidth={2.5} aria-hidden="true" />
         </button>
 
         <button
@@ -131,9 +132,10 @@ export function PriceStepperInput({
           disabled={curValue <= min}
           aria-label={`Kurangi Rp ${step.toLocaleString("id-ID")}`}
           title={`Kurangi Rp ${step.toLocaleString("id-ID")}`}
-          className="flex flex-1 items-center justify-center text-subtle transition-colors hover:bg-white/[0.08] hover:text-ink disabled:cursor-not-allowed disabled:opacity-25"
+          className="flex min-h-[44px] w-11 items-center justify-center text-subtle transition-colors hover:bg-white/[0.08] hover:text-ink disabled:cursor-not-allowed disabled:opacity-25 sm:min-h-0 sm:w-auto sm:flex-1"
         >
-          <ChevronDown className="h-3 w-3" strokeWidth={2.5} />
+          <Minus className="h-3.5 w-3.5 sm:hidden" strokeWidth={2.5} aria-hidden="true" />
+          <ChevronDown className="hidden h-3 w-3 sm:block" strokeWidth={2.5} aria-hidden="true" />
         </button>
       </div>
     </div>
